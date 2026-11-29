@@ -35,6 +35,20 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.8.0",
+        days = listOf(
+            UpdateDay(
+                date = "2026-11-29",
+                items = listOf(
+                    "待办新增「考试」类型：不依赖学习通，自己也能记考试；填好日期和开考时间就会进今日页倒计时和考试小组件",
+                    "考试支持「提前提醒」：可选提前 1 天 / 3 天 / 1 周再响一次，用独立的「考试提醒」通知渠道，不和待办提醒混在一起",
+                    "待办列表里考试会带一个小标签；编辑学习通同步来的考试时也能顺手加提前提醒",
+                    "版本：升级到 1.8.0"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.7.0",
         days = listOf(
             UpdateDay(

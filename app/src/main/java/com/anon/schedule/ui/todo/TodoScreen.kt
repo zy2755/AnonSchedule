@@ -33,6 +33,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -250,6 +251,18 @@ private fun LazyListScope.todoSection(
                         )
                         Spacer(Modifier.width(6.dp))
                     }
+                    if (TodoLogic.isExam(todo)) {
+                        Text(
+                            "考试",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text(
                         dueLabel,
                         fontSize = 11.sp,
@@ -261,7 +274,7 @@ private fun LazyListScope.todoSection(
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
-                    if (todo.remind && todo.dueDate > 0L && !todo.done) {
+                    if ((todo.remind || todo.aheadDays > 0) && todo.dueDate > 0L && !todo.done) {
                         Spacer(Modifier.width(6.dp))
                         Text("提醒", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -279,7 +292,8 @@ private fun LazyListScope.todoSection(
     }
 }
 
-/** 新建 / 编辑待办：标题、所属课程、截止日期、截止时刻、到期提醒 */
+/** 新建 / 编辑待办：类型（待办 / 考试）、标题、所属课程、截止日期、截止时刻、到期提醒、考前提醒 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TodoEditDialog(
     todo: CourseTodo?,
@@ -294,27 +308,82 @@ private fun TodoEditDialog(
     var dueDate by remember(todo?.id) { mutableLongStateOf(todo?.dueDate ?: 0L) }
     var dueMinute by remember(todo?.id) { mutableIntStateOf(todo?.dueMinute ?: -1) }
     var remind by remember(todo?.id) { mutableStateOf(todo?.remind ?: false) }
+    // 学习通同步来的考试锁定为「考试」，不让改成普通待办
+    val lockedExam = todo?.source == "cx_exam"
+    var isExam by remember(todo?.id) { mutableStateOf(todo?.exam == true || lockedExam) }
+    var aheadDays by remember(todo?.id) { mutableIntStateOf(todo?.aheadDays ?: 0) }
     var showCourseMenu by remember { mutableStateOf(false) }
+    var showAheadMenu by remember { mutableStateOf(false) }
 
     val selectedCourse = courses.firstOrNull { it.id == courseId }
     val date = if (dueDate > 0L) LocalDate.ofEpochDay(dueDate) else null
-    val dateLabel = date?.let { "${it.year}年${it.monthValue}月${it.dayOfMonth}日" } ?: "不设截止日期"
+    val dateLabel = date?.let { "${it.year}年${it.monthValue}月${it.dayOfMonth}日" }
+        ?: if (isExam) "不设考试日期" else "不设截止日期"
     val timeLabel = if (dueMinute >= 0) "%02d:%02d".format(dueMinute / 60, dueMinute % 60) else "全天"
+    val aheadLabel = when (aheadDays) {
+        0 -> "不提醒"
+        1 -> "提前 1 天"
+        3 -> "提前 3 天"
+        7 -> "提前 1 周"
+        else -> "提前 $aheadDays 天"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (todo == null) "添加待办" else "编辑待办") },
+        title = {
+            Text(
+                if (isExam) {
+                    if (todo == null) "添加考试" else "编辑考试"
+                } else {
+                    if (todo == null) "添加待办" else "编辑待办"
+                }
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("待办内容") },
-                    placeholder = { Text("比如「交实验报告」") },
+                    label = { Text(if (isExam) "考试名称" else "待办内容") },
+                    placeholder = { Text(if (isExam) "比如「高等数学 期末考试」" else "比如「交实验报告」") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
+                // 类型：考试会进今日页倒计时和考试小组件
+                if (lockedExam) {
+                    Text(
+                        "类型：考试（学习通同步）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                } else {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "类型",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.weight(1f))
+                        FilterChip(
+                            selected = !isExam,
+                            onClick = { isExam = false; aheadDays = 0 },
+                            label = { Text("待办") }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FilterChip(
+                            selected = isExam,
+                            onClick = { isExam = true },
+                            label = { Text("考试") }
+                        )
+                    }
+                }
                 // 所属课程（可选）：默认是通用待办
                 Box {
                     Row(
@@ -375,7 +444,7 @@ private fun TodoEditDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        "截止日期",
+                        if (isExam) "考试日期" else "截止日期",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 8.dp)
@@ -402,7 +471,7 @@ private fun TodoEditDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "截止时刻",
+                            if (isExam) "开考时间" else "截止时刻",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -414,20 +483,68 @@ private fun TodoEditDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("到期提醒", style = MaterialTheme.typography.bodyMedium)
+                            Text(if (isExam) "开考提醒" else "到期提醒", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                if (dueMinute >= 0) "到点发通知提醒你" else "当天 9:00 提醒（全天待办）",
+                                when {
+                                    isExam && dueMinute >= 0 -> "到开考时间发通知提醒你"
+                                    isExam -> "当天 9:00 提醒（没填开考时间）"
+                                    dueMinute >= 0 -> "到点发通知提醒你"
+                                    else -> "当天 9:00 提醒（全天待办）"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(checked = remind, onCheckedChange = { remind = it })
                     }
-                    Row(Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { dueDate = 0L; dueMinute = -1; remind = false }) {
-                            Text("清除截止时间")
+                    // 考前提前提醒：考试专属，到点前 N 天再响一次
+                    if (isExam) {
+                        Box {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showAheadMenu = true }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "提前提醒",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(aheadLabel, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            DropdownMenu(
+                                expanded = showAheadMenu,
+                                onDismissRequest = { showAheadMenu = false }
+                            ) {
+                                listOf(0 to "不提醒", 1 to "提前 1 天", 3 to "提前 3 天", 7 to "提前 1 周")
+                                    .forEach { (d, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = { aheadDays = d; showAheadMenu = false }
+                                        )
+                                    }
+                            }
                         }
                     }
+                    Row(Modifier.fillMaxWidth()) {
+                        TextButton(onClick = {
+                            dueDate = 0L; dueMinute = -1; remind = false; aheadDays = 0
+                        }) {
+                            Text(if (isExam) "清除考试日期" else "清除截止时间")
+                        }
+                    }
+                }
+                if (isExam && dueDate == 0L) {
+                    Text(
+                        "考试要设日期，今日页倒计时和小组件才会显示",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
                 }
             }
         },
@@ -447,7 +564,9 @@ private fun TodoEditDialog(
                             dueMinute = if (dueDate > 0L) dueMinute else -1,
                             remind = remind && dueDate > 0L,
                             source = todo?.source ?: "",
-                            sourceKey = todo?.sourceKey ?: ""
+                            sourceKey = todo?.sourceKey ?: "",
+                            exam = isExam,
+                            aheadDays = if (isExam && dueDate > 0L) aheadDays else 0
                         )
                     )
                 },

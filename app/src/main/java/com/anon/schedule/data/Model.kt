@@ -74,7 +74,9 @@ data class CourseTodo(
     val dueMinute: Int = -1,        // 截止时刻（当天第几分钟），-1 = 全天
     val remind: Boolean = false,    // 到截止时间发通知提醒
     val source: String = "",        // 来源：""=手动，cx_work / cx_exam / cx_ai=学习通作业 / 考试 / AI实践
-    val sourceKey: String = ""      // 来源里的唯一标识，刷新学习通时用来去重
+    val sourceKey: String = "",     // 来源里的唯一标识，刷新学习通时用来去重
+    val exam: Boolean = false,      // 手动标记为考试：会出现在今日页倒计时和考试小组件里
+    val aheadDays: Int = 0          // 考前提前几天再提醒一次，0 = 不额外提醒
 )
 
 /** 一条成绩记录（从教务抓取，按 学年+学期 累积） */

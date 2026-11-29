@@ -64,11 +64,16 @@ object TodoLogic {
     fun pendingCount(list: List<CourseTodo>): Int = list.count { !it.done }
 
     /**
-     * 学习通同步来的考试（今天及以后、未完成），按截止时间从近到远。
-     * 今日页的倒计时卡片和桌面「考试倒计时」小组件共用这个口径。
+     * 是不是考试：手动标记的，或者学习通同步来的。
+     * 今日页倒计时卡片和桌面「考试倒计时」小组件都按这个口径取数。
+     */
+    fun isExam(todo: CourseTodo): Boolean = todo.exam || todo.source == "cx_exam"
+
+    /**
+     * 今天及以后、未完成的考试，按截止时间从近到远。
      */
     fun upcomingExams(list: List<CourseTodo>, today: LocalDate): List<CourseTodo> =
-        list.filter { !it.done && it.source == "cx_exam" && it.dueDate >= today.toEpochDay() }
+        list.filter { !it.done && isExam(it) && it.dueDate >= today.toEpochDay() }
             .sortedBy { sortKey(it) }
 
     /** 距考试还有几天：今天 = 0，明天 = 1 */

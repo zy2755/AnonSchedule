@@ -1,6 +1,7 @@
 package com.anon.schedule.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,5 +104,21 @@ class TodoLogicTest {
         val list = listOf(todo(1), todo(2, done = true), todo(3))
         assertEquals(2, TodoLogic.pendingCount(list))
         assertTrue(TodoLogic.isOverdue(todo(4, day(-2)), today, now))
+    }
+
+    @Test
+    fun `手动标记的考试和学习通考试都进倒计时`() {
+        val manual = todo(1, dueDate = day(3)).copy(exam = true)
+        val cx = todo(2, dueDate = day(1)).copy(source = "cx_exam")
+        val plain = todo(3, dueDate = day(2))
+        val doneExam = todo(4, dueDate = day(1), done = true).copy(exam = true)
+        val pastExam = todo(5, dueDate = day(-1)).copy(exam = true)
+
+        assertTrue(TodoLogic.isExam(manual))
+        assertTrue(TodoLogic.isExam(cx))
+        assertFalse(TodoLogic.isExam(plain))
+
+        val exams = TodoLogic.upcomingExams(listOf(manual, cx, plain, doneExam, pastExam), today)
+        assertEquals(listOf(2L, 1L), exams.map { it.id })
     }
 }

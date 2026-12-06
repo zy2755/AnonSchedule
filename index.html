@@ -618,8 +618,8 @@
     <a class="btn" href="https://github.com/zy2755/AnonSchedule" target="_blank" rel="noopener">查看源码</a>
     <a class="aside-link" href="#how">先看看怎么用 →</a>
   </div>
-  <p class="hint">
-    v1.0.17 · Android 8.0 及以上 · 未上架应用商店，安装时需允许「未知来源」
+  <p class="hint" id="ver-hint">
+    v1.8.0 · Android 8.0 及以上 · 未上架应用商店，安装时需允许「未知来源」
   </p>
 
   <figure class="stage">
@@ -1442,6 +1442,40 @@ gradlew.bat assembleDebug
   }
   alpha.addEventListener('input', applyAlpha);
   applyAlpha();
+})();
+</script>
+
+<script>
+/* 版本号跟随网站同源的 version.json（由发版 workflow 在 gh-pages 上自动更新）；
+   同源取不到时退回 GitHub API；都失败则保留上面的静态兜底值 */
+(function () {
+  var hint = document.getElementById('ver-hint');
+  if (!hint || !window.fetch) return;
+
+  function applyTag(tag) {
+    if (!tag) return;
+    if (tag.charAt(0) !== 'v') tag = 'v' + tag;
+    /* textContent 带首行缩进，保留前导空白再替换版本 token */
+    hint.textContent = hint.textContent.replace(/^(\s*)v?[\w.\-+]+/, '$1' + tag);
+  }
+
+  function tryFetch(url, pick, opts) {
+    return fetch(url, opts)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { return d ? pick(d) : null; })
+      .catch(function () { return null; });
+  }
+
+  tryFetch('version.json', function (d) { return d.version; }, { cache: 'no-store' })
+    .then(function (v) {
+      return v || tryFetch(
+        'https://api.github.com/repos/zy2755/AnonSchedule/releases/latest',
+        function (d) { return d.tag_name; },
+        { headers: { 'Accept': 'application/vnd.github+json' } }
+      );
+    })
+    .then(applyTag)
+    .catch(function () {});
 })();
 </script>
 

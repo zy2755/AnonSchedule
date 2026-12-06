@@ -498,7 +498,9 @@ private fun DetailItem(label: String, value: String) {
 
 @Composable
 private fun GradeTableRow(g: GradeBean, onClick: () -> Unit) {
-    val failed = (g.scoreNum != null && g.scoreNum < 60) || g.score.contains("挂科")
+    // 模型移到 :core 模块后，跨模块的公开属性不能再智能转换，先取到局部变量
+    val scoreNum = g.scoreNum
+    val failed = (scoreNum != null && scoreNum < 60) || g.score.contains("挂科")
     Row(
         Modifier
             .fillMaxWidth()

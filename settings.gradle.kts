@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "CourseTable"
 include(":app")
+include(":core")

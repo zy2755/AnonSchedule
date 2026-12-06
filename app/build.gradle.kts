@@ -77,6 +77,8 @@ configurations.all {
 }
 
 dependencies {
+    // 跨平台数据层（数据模型 / 纯逻辑），为后续 iOS 端复用做准备
+    implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.11.01"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")

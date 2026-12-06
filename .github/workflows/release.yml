@@ -97,3 +97,25 @@ jobs:
           name: ${{ steps.apk.outputs.name }}
           files: dist/*.apk
           generate_release_notes: true
+
+      # 宣传站（gh-pages）的版本号读取同源 version.json，发版时自动写入，
+      # 避免页面里的版本号长期停留在旧值
+      - name: Update site version on gh-pages
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -e
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          WORK=$(mktemp -d)
+          git fetch origin gh-pages
+          git worktree add -B gh-pages "$WORK/gh-pages" origin/gh-pages
+          cd "$WORK/gh-pages"
+          printf '{"version":"v%s"}\n' "$VERSION" > version.json
+          git add version.json
+          if git diff --cached --quiet; then
+            echo "version.json 已是 v$VERSION，无需更新"
+          else
+            git commit -m "chore: 更新网站版本号到 v$VERSION"
+            git push origin gh-pages
+          fi

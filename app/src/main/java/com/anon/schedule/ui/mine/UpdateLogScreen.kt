@@ -35,6 +35,18 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.9.3",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-07",
+                items = listOf(
+                    "导出的 .ics 会带上开学日期和总周数：换设备或导回来时自动填好，不用再手动设置（其他日历 App 会忽略这两个扩展属性）",
+                    "版本：升级到 1.9.3"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.9.2",
         days = listOf(
             UpdateDay(

@@ -58,6 +58,16 @@ class IcsImportTest {
     }
 
     @Test
+    fun `导出的 ics 带开学日期和总周数`() {
+        val st = state(weekly())
+        val ics = IcsExport.build(st, table, LocalDateTime.of(2026, 9, 7, 10, 0))!!
+
+        val meta = IcsImport.extractSemesterMeta(ics)
+        assertEquals(start, meta.startDate)
+        assertEquals(8, meta.maxWeek)
+    }
+
+    @Test
     fun `单周课导出后仍还原成单周`() {
         val st = state(weekly().copy(type = 1, endWeek = 7))
         val ics = IcsExport.build(st, table, LocalDateTime.of(2026, 9, 7, 10, 0))!!

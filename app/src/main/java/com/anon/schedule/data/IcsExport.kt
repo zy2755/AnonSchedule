@@ -39,6 +39,9 @@ object IcsExport {
         line(sb, "CALSCALE:GREGORIAN")
         line(sb, "METHOD:PUBLISH")
         line(sb, "X-WR-CALNAME:${escape(tableName)}")
+        // 本 App 自己的扩展属性：导入时自动还原开学日期和总周数；其他日历 App 会忽略不认识的 X- 属性
+        line(sb, "X-ANON-START:${start.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)}")
+        line(sb, "X-ANON-MAX-WEEK:${s.maxWeek.coerceAtLeast(1)}")
 
         for (week in 1..s.maxWeek.coerceAtLeast(1)) {
             for (day in 1..7) {

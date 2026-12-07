@@ -34,6 +34,28 @@ object IcsImport {
         val room: String
     )
 
+    /** ics 文件里带的学期信息（只有本 App 导出的文件才有） */
+    data class SemesterMeta(val startDate: LocalDate?, val maxWeek: Int?)
+
+    /** 读 X-ANON-START / X-ANON-MAX-WEEK；没有对应行就是 null */
+    fun extractSemesterMeta(text: String): SemesterMeta {
+        var start: LocalDate? = null
+        var maxWeek: Int? = null
+        for (raw in text.lineSequence()) {
+            val t = raw.trim()
+            when {
+                t.startsWith("X-ANON-START:") -> start = runCatching {
+                    LocalDate.parse(
+                        t.substringAfter(':').trim(),
+                        java.time.format.DateTimeFormatter.BASIC_ISO_DATE
+                    )
+                }.getOrNull()
+                t.startsWith("X-ANON-MAX-WEEK:") -> maxWeek = t.substringAfter(':').trim().toIntOrNull()
+            }
+        }
+        return SemesterMeta(start, maxWeek)
+    }
+
     /**
      * @return 解析结果；开学日期没填、文件里没有可用的课程时返回 failure，message 可直接展示给用户
      */

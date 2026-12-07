@@ -327,6 +327,16 @@ fun ImportIcsScreen(onBack: () -> Unit, sourceUri: String? = null) {
             failed = true
             status = "这个文件读不出来，换一个试试？"
         } else {
+            // 本 App 导出的 ics 带 X-ANON-START / X-ANON-MAX-WEEK：当前课表没填开学日期时自动补上
+            val meta = IcsImport.extractSemesterMeta(text)
+            val metaStart = meta.startDate
+            var metaHint = ""
+            if (metaStart != null && Repo.startDate(Repo.state.value) == null) {
+                Repo.updateSettings { s ->
+                    s.copy(startDate = metaStart.toEpochDay(), maxWeek = meta.maxWeek ?: s.maxWeek)
+                }
+                metaHint = "；已按文件自动填好开学日期和总周数"
+            }
             IcsImport.parse(text, Repo.state.value).fold(
                 onSuccess = { list ->
                     pending = list.map {
@@ -338,7 +348,7 @@ fun ImportIcsScreen(onBack: () -> Unit, sourceUri: String? = null) {
                         )
                     }
                     failed = false
-                    status = "解析到 ${pending.size} 条课程安排，点「确认导入」加进「$tableName」"
+                    status = "解析到 ${pending.size} 条课程安排$metaHint，点「确认导入」加进「$tableName」"
                 },
                 onFailure = { e ->
                     pending = emptyList()

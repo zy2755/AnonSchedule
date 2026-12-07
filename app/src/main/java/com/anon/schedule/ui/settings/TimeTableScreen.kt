@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,10 +27,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,12 +55,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.anon.schedule.data.Repo
 import com.anon.schedule.data.TimeSlot
+import com.anon.schedule.data.TimeTableBean
 
 /** 上课时间：照 WakeUp「编辑时间表」排版，每节一行：第 N 节 + [开始] - [结束] */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +72,16 @@ fun TimeTableScreen(onBack: () -> Unit) {
     val st by Repo.state.collectAsState()
     val context = LocalContext.current
     var slots by remember { mutableStateOf(st.slots) }
+    // 当前使用的时间表；旧数据启动时会自动迁移出一套「默认作息」
+    val currentTable = st.timeTables.firstOrNull { it.id == st.currentTimeTableId }
+        ?: st.timeTables.firstOrNull()
+    var showSwitchMenu by remember { mutableStateOf(false) }
+    var showNewDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var editName by remember { mutableStateOf("") }
+    // 切换时间表后把编辑区同步成新选中的那套
+    LaunchedEffect(st.currentTimeTableId) { slots = st.slots }
 
     // 导出 CSV（UTF-8 带 BOM，Excel 直接打开不乱码）
     val exportLauncher = rememberLauncherForActivityResult(
@@ -90,8 +112,17 @@ fun TimeTableScreen(onBack: () -> Unit) {
             if (parsed.isNullOrEmpty()) {
                 Toast.makeText(context, "没找到时间，检查下文件格式？", Toast.LENGTH_SHORT).show()
             } else {
+                // 导入的作息单独存成一套，不覆盖当前正在用的那套
+                val nt = TimeTableBean(Repo.nextId(), "导入 ${st.timeTables.size + 1}", parsed)
+                Repo.update { s ->
+                    s.copy(
+                        timeTables = s.timeTables + nt,
+                        currentTimeTableId = nt.id,
+                        slots = parsed
+                    )
+                }
                 slots = parsed
-                Toast.makeText(context, "已导入 ${parsed.size} 节，记得点右上角保存", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已导入 ${parsed.size} 节，保存为「${nt.name}」", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -113,7 +144,15 @@ fun TimeTableScreen(onBack: () -> Unit) {
                         Icon(Icons.Default.FileUpload, contentDescription = "导出上课时间")
                     }
                     TextButton(onClick = {
-                        Repo.update { s -> s.copy(slots = slots) }
+                        Repo.update { s ->
+                            s.copy(
+                                slots = slots,
+                                // 同步回当前时间表，切走再切回来编辑不丢
+                                timeTables = s.timeTables.map {
+                                    if (it.id == s.currentTimeTableId) it.copy(slots = slots) else it
+                                }
+                            )
+                        }
                         onBack()
                     }) {
                         Text("保存")
@@ -127,6 +166,71 @@ fun TimeTableScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            // 时间表切换 / 管理：多套作息并存，导入新作息不会覆盖旧的
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showSwitchMenu = true }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            currentTable?.name ?: "默认作息",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = "切换时间表")
+                    }
+                    DropdownMenu(
+                        expanded = showSwitchMenu,
+                        onDismissRequest = { showSwitchMenu = false }
+                    ) {
+                        st.timeTables.forEach { t ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        t.name + if (t.id == st.currentTimeTableId) "  ✓" else "",
+                                        fontWeight = if (t.id == st.currentTimeTableId) FontWeight.Bold else null
+                                    )
+                                },
+                                onClick = {
+                                    showSwitchMenu = false
+                                    slots = t.slots
+                                    Repo.update { s -> s.copy(currentTimeTableId = t.id, slots = t.slots) }
+                                }
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("新建时间表…") },
+                            onClick = {
+                                showSwitchMenu = false
+                                editName = ""
+                                showNewDialog = true
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { editName = ""; showNewDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "新建时间表")
+                }
+                IconButton(onClick = { editName = currentTable?.name ?: ""; showRenameDialog = true }) {
+                    Icon(Icons.Default.Edit, contentDescription = "重命名时间表")
+                }
+                IconButton(
+                    onClick = { showDeleteDialog = true },
+                    enabled = st.timeTables.size > 1
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = "删除时间表")
+                }
+            }
             Text(
                 "请注意是 24 小时制!",
                 style = MaterialTheme.typography.bodySmall,
@@ -204,6 +308,92 @@ fun TimeTableScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    // 新建：以编辑中的节次为模板复制一套，之后可以各自改
+    if (showNewDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewDialog = false },
+            title = { Text("新建时间表") },
+            text = {
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it },
+                    label = { Text("名称") },
+                    placeholder = { Text("作息 ${st.timeTables.size + 1}") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = editName.trim().ifBlank { "作息 ${st.timeTables.size + 1}" }
+                    val nt = TimeTableBean(Repo.nextId(), name, slots)
+                    Repo.update { s ->
+                        s.copy(timeTables = s.timeTables + nt, currentTimeTableId = nt.id, slots = nt.slots)
+                    }
+                    showNewDialog = false
+                }) { Text("新建") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewDialog = false }) { Text("取消") }
+            }
+        )
+    }
+    // 重命名当前时间表
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("重命名时间表") },
+            text = {
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it },
+                    label = { Text("名称") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = editName.trim()
+                    if (name.isNotEmpty()) {
+                        Repo.update { s ->
+                            s.copy(timeTables = s.timeTables.map {
+                                if (it.id == s.currentTimeTableId) it.copy(name = name) else it
+                            })
+                        }
+                    }
+                    showRenameDialog = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text("取消") }
+            }
+        )
+    }
+    // 删除当前时间表：至少保留一套，删完自动切到剩下的第一套
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("删除时间表") },
+            text = { Text("确定删除「${currentTable?.name ?: ""}」？删了就找不回来了。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Repo.update { s ->
+                        val rest = s.timeTables.filterNot { it.id == s.currentTimeTableId }
+                        if (rest.isEmpty()) s
+                        else s.copy(
+                            timeTables = rest,
+                            currentTimeTableId = rest.first().id,
+                            slots = rest.first().slots
+                        )
+                    }
+                    showDeleteDialog = false
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) { Text("取消") }
+            }
+        )
     }
 }
 

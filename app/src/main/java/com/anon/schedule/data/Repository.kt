@@ -41,11 +41,21 @@ object Repo {
         val decoded = runCatching {
             if (file.exists()) json.decodeFromString<AppState>(file.readText()) else AppState()
         }.getOrNull()
-        _state.value = repairIds(decoded ?: AppState())
+        _state.value = migrateTimeTables(repairIds(decoded ?: AppState()))
         loaded = true
         ensureStartDate()
         alignCurrentWeek()
         save()
+    }
+
+    /**
+     * 旧数据只有一套 slots：迁移成「默认作息」放进时间表列表，
+     * 之后可以在「上课时间」页继续添加、切换、导入新的作息而不覆盖旧的。
+     */
+    private fun migrateTimeTables(st: AppState): AppState {
+        if (st.timeTables.isNotEmpty()) return st
+        val first = TimeTableBean(id = 1L, name = "默认作息", slots = st.slots)
+        return st.copy(timeTables = listOf(first), currentTimeTableId = first.id)
     }
 
     /**

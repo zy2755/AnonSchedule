@@ -6,6 +6,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class TimeSlot(val start: String, val end: String)
 
+/** 一套上课时间（节次起止）。可保存多套，随时切换，导入新作息不会覆盖旧的 */
+@Serializable
+data class TimeTableBean(
+    val id: Long,
+    val name: String = "默认作息",
+    val slots: List<TimeSlot> = defaultSlots()
+)
+
 /** 课表（支持多个课表）。settings=null 表示沿用全局默认配置 */
 @Serializable
 data class TableBean(
@@ -150,6 +158,8 @@ data class AppState(
     val courses: List<CourseBean> = emptyList(),
     val details: List<DetailBean> = emptyList(),
     val slots: List<TimeSlot> = defaultSlots(),
+    val timeTables: List<TimeTableBean> = emptyList(),  // 多套上课时间；空 = 旧数据，启动时自动迁移
+    val currentTimeTableId: Long = 0L,                  // 当前使用的时间表 id
     val records: List<ChangeRecord> = emptyList(),
     val todos: List<CourseTodo> = emptyList(),  // 课程待办/规划
     val grades: List<GradeBean> = emptyList(),  // 教务成绩（多学期累积）

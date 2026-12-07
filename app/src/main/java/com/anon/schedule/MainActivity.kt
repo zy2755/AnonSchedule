@@ -119,6 +119,7 @@ import com.anon.schedule.ui.settings.AppIconScreen
 import com.anon.schedule.ui.settings.CourseListScreen
 import com.anon.schedule.ui.settings.QuickActionsScreen
 import com.anon.schedule.ui.settings.SettingsScreen
+import com.anon.schedule.ui.settings.TimeTableListScreen
 import com.anon.schedule.ui.settings.TimeTableScreen
 import com.anon.schedule.ui.table.TableDataScreen
 import com.anon.schedule.ui.table.TableManageScreen
@@ -192,6 +193,7 @@ sealed class SubPage {
     data object Settings : SubPage()
     data object CourseList : SubPage()
     data object TimeTable : SubPage()
+    data class TimeTableEdit(val id: Long) : SubPage()
     data object Quick : SubPage()
     data class EditCourse(val courseId: Long) : SubPage()
     data object ImportZf : SubPage()
@@ -490,7 +492,14 @@ fun AppRoot(
                             onBack = { pop() },
                             onEdit = { push(SubPage.EditCourse(it)) }
                         )
-                        SubPage.TimeTable -> TimeTableScreen(onBack = { pop() })
+                        SubPage.TimeTable -> TimeTableListScreen(
+                            onBack = { pop() },
+                            onEdit = { push(SubPage.TimeTableEdit(it)) }
+                        )
+                        is SubPage.TimeTableEdit -> TimeTableScreen(
+                            timeTableId = s.id,
+                            onBack = { pop() }
+                        )
                         SubPage.Quick -> QuickActionsScreen(onBack = { pop() })
                         is SubPage.EditCourse -> EditCourseScreen(
                             courseId = s.courseId,

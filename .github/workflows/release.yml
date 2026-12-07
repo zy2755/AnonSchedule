@@ -112,10 +112,38 @@ jobs:
           git worktree add -B gh-pages "$WORK/gh-pages" origin/gh-pages
           cd "$WORK/gh-pages"
           printf '{"version":"v%s"}\n' "$VERSION" > version.json
-          git add version.json
+          # 页面里的静态兜底版本号（version.json 读取失败时才会显示）也同步更新
+          if [ -f index.html ]; then
+            sed -i -E "s/^([[:space:]]+)v[0-9.]+ · Android/\1v${VERSION} · Android/" index.html
+          fi
+          git add version.json index.html
           if git diff --cached --quiet; then
             echo "version.json 已是 v$VERSION，无需更新"
           else
             git commit -m "chore: 更新网站版本号到 v$VERSION"
             git push origin gh-pages
+          fi
+
+      # README 的「最新版本 / 下载文件名 / 当前版本」随发版自动更新
+      - name: Update README version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -e
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -1)
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          WORK=$(mktemp -d)
+          git fetch origin master:refs/remotes/origin/master --depth=1
+          git worktree add -B master "$WORK/master" origin/master
+          cd "$WORK/master"
+          perl -0pi -e "s/最新版本 \*\*v[0-9.]+\*\*/最新版本 **v${VERSION}**/" README.md
+          perl -0pi -e "s/AnonSchedule-v[0-9.]+\.apk/AnonSchedule-v${VERSION}.apk/g" README.md
+          perl -0pi -e "s/\| 当前版本 \| [0-9.]+（versionCode [0-9]+） \|/| 当前版本 | ${VERSION}（versionCode ${CODE}） |/" README.md
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "README 版本号已是最新"
+          else
+            git commit -m "docs: README 版本号更新到 v$VERSION"
+            git push origin master
           fi

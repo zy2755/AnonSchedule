@@ -35,6 +35,18 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.9.1",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-07",
+                items = listOf(
+                    "默认外观改为更紧凑的样式：格子高度 68dp、圆角 5dp、边框跟随格子颜色、文字水平居中、隐藏上课地点；新装或新建课表直接生效",
+                    "版本：升级到 1.9.1"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.9.0",
         days = listOf(
             UpdateDay(

@@ -123,17 +123,17 @@ data class Settings(
     val courseTextColorArgb: Int? = null,       // 课程文字颜色 null=默认统一深色字
     val courseTextOverlay: Boolean = false,     // 文字颜色叠加格子颜色
     val cellBorderColorArgb: Int? = null,       // 格子边框颜色 null=无边框
-    val borderUseCellColor: Boolean = false,    // 边框使用格子颜色
+    val borderUseCellColor: Boolean = true,     // 边框使用格子颜色
     val borderDashed: Boolean = false,          // 格子使用虚线边框
-    val cellHeightDp: Int = 58,                 // 课程格子高度
-    val cellRadiusDp: Int = 10,                 // 格子圆角半径
-    val cellAlphaPercent: Int = 92,             // 课程格子不透明度 %
-    val otherWeekAlphaPercent: Int = 20,        // 非本周课程不透明比 %（相对格子不透明度）
+    val cellHeightDp: Int = 68,                 // 课程格子高度
+    val cellRadiusDp: Int = 5,                  // 格子圆角半径
+    val cellAlphaPercent: Int = 85,             // 课程格子不透明度 %
+    val otherWeekAlphaPercent: Int = 15,        // 非本周课程不透明比 %（相对格子不透明度）
     val courseTextSp: Int = 12,                 // 课程显示文字大小
-    val textHorizontalCenter: Boolean = false,  // 格子文字水平居中
+    val textHorizontalCenter: Boolean = true,   // 格子文字水平居中
     val textVerticalCenter: Boolean = false,    // 格子文字竖直居中
     val showTimeInCell: Boolean = false,        // 在格子内显示上课时间
-    val showRoomInCell: Boolean = true,         // 在格子内显示上课地点
+    val showRoomInCell: Boolean = false,        // 在格子内显示上课地点
     val showTeacherInCell: Boolean = true,      // 在格子内显示授课老师
     // ---- 主题 / 背景 ----
     val themeMode: Int = 2,              // 0=跟随系统 1=浅色 2=深色（默认深色）

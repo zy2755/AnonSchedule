@@ -563,9 +563,11 @@ private fun quickMoveCourse(st: AppState, week: Int, item: ShownCourse, targetDa
     val to = Repo.dateOfWeekDay(st, week, targetDay)
     if (from != null && to != null) {
         Repo.update { s ->
-            // 先清掉这门课在该日期附近的旧调课记录，避免重复叠加
+            // 先清掉这门课在该日期附近、同一源节次的旧调课记录，避免重复叠加；
+            // 同门课其它节次的调课记录保持不动
             val cleaned = s.records.filterNot { r ->
                 r.type == 0 && r.name == item.course.name &&
+                        (r.fromNode == 0 || r.fromNode == d.startNode) &&
                         (r.fromDate == from.toEpochDay() || r.toDate == to.toEpochDay())
             }
             s.copy(
@@ -573,7 +575,7 @@ private fun quickMoveCourse(st: AppState, week: Int, item: ShownCourse, targetDa
                     id = Repo.nextId(), type = 0,
                     fromDate = from.toEpochDay(), toDate = to.toEpochDay(),
                     name = item.course.name, teacher = d.teacher, room = d.room,
-                    startNode = targetNode, step = d.step
+                    startNode = targetNode, step = d.step, fromNode = d.startNode
                 )
             )
         }
@@ -875,6 +877,7 @@ fun WeekGrid(
                         rowHeight = rowHeight,
                         slots = st.slots,
                         settings = s,
+                        dayCount = days.size,
                         modifier = Modifier.weight(1f),
                         onClick = onClick,
                         dragEnabled = dragEnabled,
@@ -1215,6 +1218,7 @@ private fun DayColumn(
     rowHeight: androidx.compose.ui.unit.Dp,
     slots: List<TimeSlot>,
     settings: Settings,
+    dayCount: Int,
     modifier: Modifier = Modifier,
     onClick: (ShownCourse) -> Unit,
     dragEnabled: Boolean = false,
@@ -1339,7 +1343,9 @@ private fun DayColumn(
                         } else Modifier
                     )
                     .clickable { onClick(item) }
-                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                    // 七列时格子窄，保持原内边距避免文字左侧贴边、右侧显空；
+                    // 关掉周六/周日后格子变宽，收窄内边距让课程名多排一个字
+                    .padding(horizontal = if (dayCount >= 7) 5.dp else 2.dp, vertical = 4.dp),
                 verticalArrangement = if (settings.textVerticalCenter) Arrangement.Center else Arrangement.Top,
                 horizontalAlignment = if (settings.textHorizontalCenter) Alignment.CenterHorizontally else Alignment.Start
             ) {

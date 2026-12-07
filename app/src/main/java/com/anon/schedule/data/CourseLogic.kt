@@ -72,8 +72,15 @@ object CourseLogic {
 
         // 调课：fromDate 当天被挪走的课 → 从当天移除（name 为空 = 当天全部课程整体挪走）
         for (m in movedOut) {
-            base = if (m.name.isEmpty()) emptyList()
-            else base.filter { courseOf(st, it)?.name != m.name }
+            base = when {
+                m.name.isEmpty() -> emptyList()
+                // 指定源节次的调课只挪走这一节，同门课的其它节次保持不动
+                m.fromNode > 0 -> base.filter {
+                    courseOf(st, it)?.name != m.name || it.startNode != m.fromNode
+                }
+                // 旧数据（fromNode=0）：按课程名整体匹配
+                else -> base.filter { courseOf(st, it)?.name != m.name }
+            }
         }
 
         for (s in suspended) {
@@ -93,7 +100,12 @@ object CourseLogic {
         for (r in movedIn) {
             val from = LocalDate.ofEpochDay(r.fromDate)
             val fromWeek = startDate?.let { weekOf(it, from) } ?: 1
-            for (d in tableDetails.filter { it.day == from.dayOfWeek.value && validInWeek(it, fromWeek) }) {
+            // 指定源节次时只取那一节，避免同门课的多个节次被一起复制过来
+            val origin = tableDetails.filter {
+                it.day == from.dayOfWeek.value && validInWeek(it, fromWeek) &&
+                    (r.fromNode <= 0 || it.startNode == r.fromNode)
+            }
+            for (d in origin) {
                 val c = courseOf(st, d) ?: continue
                 // 指定课程名的调课只挪这一门，并采用目标节次
                 if (r.name.isNotEmpty() && c.name != r.name) continue

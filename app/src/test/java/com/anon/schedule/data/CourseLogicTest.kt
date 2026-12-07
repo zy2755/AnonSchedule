@@ -130,6 +130,38 @@ class CourseLogicTest {
     }
 
     @Test
+    fun `按源节次调课只挪走那一节 同门课的其它节次不受影响`() {
+        val tuesday = start.plusDays(1)
+        val multi = DetailBean(
+            id = 3, courseId = 1, day = 2, startNode = 3, step = 3,
+            startWeek = 1, endWeek = 16, type = 0, tableId = table
+        )
+        val eighth = DetailBean(
+            id = 4, courseId = 1, day = 2, startNode = 8, step = 1,
+            startWeek = 1, endWeek = 16, type = 0, tableId = table
+        )
+        val st = state(
+            details = listOf(multi, eighth),
+            records = listOf(
+                ChangeRecord(
+                    id = 1, type = 0, fromDate = tuesday.toEpochDay(), toDate = start.toEpochDay(),
+                    name = "高数", startNode = 9, step = 1, fromNode = 8
+                )
+            )
+        )
+        // 原日期：只少了第 8 节，第 3~5 节的同门课照常显示
+        val tue = CourseLogic.dayCourses(st, tuesday, 1, table, start, true)
+        assertEquals(1, tue.size)
+        assertEquals(3, tue.first().detail.startNode)
+
+        // 目标日期：只出现一张调课卡，落在第 9 节
+        val mon = CourseLogic.dayCourses(st, start, 1, table, start, true)
+        assertEquals(1, mon.size)
+        assertNotNull(mon.first().record)
+        assertEquals(9, mon.first().detail.startNode)
+    }
+
+    @Test
     fun `停课按课程名过滤 其他课照常显示`() {
         val st = state(
             records = listOf(

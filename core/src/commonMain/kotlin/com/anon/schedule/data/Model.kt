@@ -59,7 +59,8 @@ data class ChangeRecord(
     val teacher: String = "",
     val room: String = "",
     val startNode: Int = 1,
-    val step: Int = 1
+    val step: Int = 1,
+    val fromNode: Int = 0    // 被调课的源节次；0 = 按课程名整体匹配（旧数据行为）
 )
 
 /** 待办：courseId=0 表示通用待办（不挂在某门课下），勾掉后仍保留记录 */
@@ -127,7 +128,7 @@ data class Settings(
     val showRoomInCell: Boolean = true,         // 在格子内显示上课地点
     val showTeacherInCell: Boolean = true,      // 在格子内显示授课老师
     // ---- 主题 / 背景 ----
-    val themeMode: Int = 0,              // 0=跟随系统 1=浅色 2=深色
+    val themeMode: Int = 2,              // 0=跟随系统 1=浅色 2=深色（默认深色）
     val themePalette: Int = 0,           // 主题配色 id（见 AppPalette，0=石墨）
     val appIcon: Int = 0,                // 桌面图标 id（见 AppIcon，0=原版插画）
     val liquidGlass: Boolean = false,    // 液态玻璃

@@ -106,8 +106,8 @@ private val GraphiteDark = darkColorScheme(
     onSecondaryContainer = Color(0xFFE8E8EC),
     tertiary = Color(0xFFC9C9D0),
     onTertiary = Color(0xFF141416),
-    // 深色模式底色纯黑，卡片/文字中性灰：靠明度分层，不靠色相
-    background = Color(0xFF000000),
+    // 深色模式底色用极深灰而不是纯黑：纯黑会和背景图糊成一片，也失去与卡片的层次感
+    background = Color(0xFF0B0B0D),
     onBackground = Color(0xFFF2F2F5),
     surface = Color(0xFF121214),
     onSurface = Color(0xFFF2F2F5),
@@ -119,7 +119,7 @@ private val GraphiteDark = darkColorScheme(
 
 /**
  * 一套主题配色：明暗两套 ColorScheme + 点缀色。
- * 深色底统一保持纯黑，只换强调色和卡片的微色，避免破坏「纯黑 + 中性分层」的既有观感。
+ * 深色底统一用极深灰（不再是纯黑），只换强调色和卡片的微色，避免破坏「深色 + 中性分层」的既有观感。
  */
 data class AppPalette(
     val id: Int,
@@ -169,7 +169,7 @@ private val SakuraDark = darkColorScheme(
     onSecondaryContainer = Color(0xFFF1DDE4),
     tertiary = Color(0xFFFFB3C9),
     onTertiary = Color(0xFF541A2E),
-    background = Color(0xFF000000),
+    background = Color(0xFF0D0A0C),
     onBackground = Color(0xFFF6EEF1),
     surface = Color(0xFF141214),
     onSurface = Color(0xFFF6EEF1),
@@ -211,7 +211,7 @@ private val OceanDark = darkColorScheme(
     onSecondaryContainer = Color(0xFFDDE5EF),
     tertiary = Color(0xFF8FC6DD),
     onTertiary = Color(0xFF0C2E3B),
-    background = Color(0xFF000000),
+    background = Color(0xFF0A0C0F),
     onBackground = Color(0xFFEFF3F9),
     surface = Color(0xFF121417),
     onSurface = Color(0xFFEFF3F9),
@@ -253,7 +253,7 @@ private val MintDark = darkColorScheme(
     onSecondaryContainer = Color(0xFFD7E9E0),
     tertiary = Color(0xFF8FD3B4),
     onTertiary = Color(0xFF0A2F24),
-    background = Color(0xFF000000),
+    background = Color(0xFF0A0D0B),
     onBackground = Color(0xFFEDF5F1),
     surface = Color(0xFF111614),
     onSurface = Color(0xFFEDF5F1),
@@ -295,7 +295,7 @@ private val SunsetDark = darkColorScheme(
     onSecondaryContainer = Color(0xFFEFDFD0),
     tertiary = Color(0xFFE5B586),
     onTertiary = Color(0xFF3E2510),
-    background = Color(0xFF000000),
+    background = Color(0xFF0D0B09),
     onBackground = Color(0xFFF7F1EB),
     surface = Color(0xFF151210),
     onSurface = Color(0xFFF7F1EB),
@@ -337,7 +337,7 @@ private val LilacDark = darkColorScheme(
     onSecondaryContainer = Color(0xFFE4DBF1),
     tertiary = Color(0xFFD2A9F2),
     onTertiary = Color(0xFF3A1F4E),
-    background = Color(0xFF000000),
+    background = Color(0xFF0C0A0E),
     onBackground = Color(0xFFF2EEF9),
     surface = Color(0xFF131117),
     onSurface = Color(0xFFF2EEF9),

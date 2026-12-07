@@ -387,10 +387,11 @@ fun AppRoot(
                 .fillMaxSize()
                 .then(if (contentHaze != null) Modifier.hazeSource(state = contentHaze) else Modifier)
         ) {
-            // 主题渐变中 surface 亮度是连续变化的：按亮度平滑过渡遮罩色，避免中途由白突然转黑
+            // 主题渐变中 surface 亮度是连续变化的：按亮度平滑过渡遮罩色，避免中途由白突然转黑。
+            // 深色侧不压到 0.58 那么重：纯黑底已经去掉，再压太重背景图会和底色糊成一团墨
             val wallpaperScrim = lerp(
                 Color.White.copy(alpha = 0.40f),
-                MaterialTheme.colorScheme.background.copy(alpha = 0.58f),
+                MaterialTheme.colorScheme.background.copy(alpha = 0.46f),
                 ((0.5f - MaterialTheme.colorScheme.surface.luminance()) / 0.35f).coerceIn(0f, 1f)
             )
             // 二级页面（设置等）自带不透明底色：壁纸不绘制、也不进采样层，避免顶部状态栏漏出背景图

@@ -35,7 +35,7 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
-        version = "1.8.0",
+        version = "1.9.0",
         days = listOf(
             UpdateDay(
                 date = "2026-12-07",
@@ -44,9 +44,15 @@ private val updateEntries = listOf(
                     "课程格子留白按列宽自适应：关掉周六/周日后课程名能多排一个字，显示周末时保持原样",
                     "深色模式底色由纯黑改为极深灰，背景图压暗程度减轻，不再和底色糊成一团墨",
                     "默认主题改为深色：新装或新建课表直接就是深色外观，想跟随系统可在设置里改回",
-                    "「上课时间」改为时间表列表：先看到所有作息，点进任意一套编辑；支持新建、重命名、删除、设为当前使用"
+                    "「上课时间」改为时间表列表：先看到所有作息，点进任意一套编辑；支持新建、重命名、删除、设为当前使用",
+                    "版本：升级到 1.9.0"
                 )
-            ),
+            )
+        )
+    ),
+    UpdateEntry(
+        version = "1.8.0",
+        days = listOf(
             UpdateDay(
                 date = "2026-11-29",
                 items = listOf(

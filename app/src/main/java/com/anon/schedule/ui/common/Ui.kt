@@ -205,10 +205,17 @@ fun GlassCard(
                                 shape = shape
                             )
                             .border(width = 1.dp, brush = borderBrush, shape = shape)
-                        // 深色实心卡片落在纯黑底上，补一条极淡白描边托住边界
+                        // 深色实心卡片：底色被改深灰后与卡片明度接近，描边要比原来更明确
                         darkCard -> Modifier
-                            .border(width = 1.dp, color = Color.White.copy(alpha = 0.06f), shape = shape)
+                            .border(width = 1.dp, color = Color.White.copy(alpha = 0.12f), shape = shape)
+                        // 浅色实心卡片：卡片不透明度会再压薄一层，白卡片贴着近白底色，
+                        // 没有这条细灰线就彻底看不出边界
                         else -> Modifier
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.60f),
+                                shape = shape
+                            )
                     }
                 )
                 .padding(contentPadding),

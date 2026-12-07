@@ -38,6 +38,12 @@ private val updateEntries = listOf(
         version = "1.9.3",
         days = listOf(
             UpdateDay(
+                date = "2026-12-08",
+                items = listOf(
+                    "修复：没设置背景图时，卡片边框和纯色背景几乎融为一体、看不出卡片边界；浅色模式补上细灰描边，深色模式描边适当加重"
+                )
+            ),
+            UpdateDay(
                 date = "2026-12-07",
                 items = listOf(
                     "导出的 .ics 会带上开学日期和总周数：换设备或导回来时自动填好，不用再手动设置（其他日历 App 会忽略这两个扩展属性）",

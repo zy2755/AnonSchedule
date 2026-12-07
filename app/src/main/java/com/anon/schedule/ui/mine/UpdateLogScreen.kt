@@ -35,14 +35,20 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
-        version = "1.9.3",
+        version = "1.9.4",
         days = listOf(
             UpdateDay(
                 date = "2026-12-08",
                 items = listOf(
-                    "修复：没设置背景图时，卡片边框和纯色背景几乎融为一体、看不出卡片边界；浅色模式补上细灰描边，深色模式描边适当加重"
+                    "修复：没设置背景图时，卡片边框和纯色背景几乎融为一体、看不出卡片边界；浅色模式补上细灰描边，深色模式描边适当加重",
+                    "版本：升级到 1.9.4"
                 )
-            ),
+            )
+        )
+    ),
+    UpdateEntry(
+        version = "1.9.3",
+        days = listOf(
             UpdateDay(
                 date = "2026-12-07",
                 items = listOf(

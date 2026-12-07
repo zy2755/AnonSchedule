@@ -45,10 +45,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +111,7 @@ import com.anon.schedule.ui.theme.rememberGlassRefraction
 import com.anon.schedule.ui.importer.ImportCsvScreen
 import com.anon.schedule.ui.importer.ImportIcsScreen
 import com.anon.schedule.ui.importer.ImportZfScreen
+import com.anon.schedule.ui.importer.detectCsvKind
 import com.anon.schedule.ui.mine.AcademicScreen
 import com.anon.schedule.ui.mine.ChaoxingScreen
 import com.anon.schedule.ui.mine.GradesScreen
@@ -199,6 +203,12 @@ sealed class SubPage {
     data object ImportZf : SubPage()
     data object ImportCsv : SubPage()
     data object ImportIcs : SubPage()
+    /** 从微信/文件管理器「用其他应用打开」进来的 .ics，带原始 Uri */
+    data class ImportIcsUri(val uri: String) : SubPage()
+    /** 从外部打开的课程表 CSV，带原始 Uri */
+    data class ImportCsvUri(val uri: String) : SubPage()
+    /** 从外部打开的上课时间 CSV，带原始 Uri */
+    data class ImportTimeTableUri(val uri: String) : SubPage()
     data object Grades : SubPage()
     data object MonthCalendar : SubPage()
     data object TodoList : SubPage()
@@ -217,6 +227,12 @@ class MainActivity : ComponentActivity() {
 
     /** 点「待办 DDL」小组件发来的请求：App 已在运行时靠它把待办页压进导航栈 */
     private val openTodosRequest = mutableStateOf(false)
+
+    /** 微信等外部 App「用其他应用打开」发来的 .ics Uri */
+    private val incomingIcsRequest = mutableStateOf<String?>(null)
+
+    /** 微信等外部 App「用其他应用打开」发来的 .csv Uri（进 App 后再按内容识别类型） */
+    private val incomingCsvRequest = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -252,6 +268,8 @@ class MainActivity : ComponentActivity() {
         val fromWidgetShortcut = intent?.getStringExtra(EXTRA_ADD_WIDGET) == "1"
         // 从「待办 DDL」小组件进来：直接打开待办清单
         openTodosRequest.value = intent?.getStringExtra(EXTRA_OPEN_TODOS) == "1"
+        // 从微信等 App「用其他应用打开」.ics / .csv 进来：直接进对应导入页
+        routeIncoming(intent)
         setContent {
             val st by Repo.state.collectAsState()
             // 状态栏 / 导航栏图标颜色跟随 App 主题，而不是系统深浅色。
@@ -305,7 +323,11 @@ class MainActivity : ComponentActivity() {
                         AppRoot(
                             addWidgetShortcut = fromWidgetShortcut,
                             openTodosShortcut = openTodosRequest.value,
-                            onOpenTodosShown = { openTodosRequest.value = false }
+                            onOpenTodosShown = { openTodosRequest.value = false },
+                            incomingIcsUri = incomingIcsRequest.value,
+                            onIncomingIcsShown = { incomingIcsRequest.value = null },
+                            incomingCsvUri = incomingCsvRequest.value,
+                            onIncomingCsvShown = { incomingCsvRequest.value = null }
                         )
                     }
                 }
@@ -318,6 +340,22 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         // App 已在后台时点「待办 DDL」小组件：同样直接打开待办清单
         if (intent.getStringExtra(EXTRA_OPEN_TODOS) == "1") openTodosRequest.value = true
+        // App 已在后台时从微信「用其他应用打开」文件：同样直接进对应导入页
+        routeIncoming(intent)
+    }
+
+    /** 处理外部 App「用其他应用打开」发来的文件：.ics 进日历导入，.csv 进 App 后再识别 */
+    private fun routeIncoming(intent: Intent?) {
+        if (intent == null || intent.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        val mime = intent.type.orEmpty()
+        val name = uri.lastPathSegment.orEmpty()
+        when {
+            mime.contains("calendar", ignoreCase = true) || name.endsWith(".ics", ignoreCase = true) ->
+                incomingIcsRequest.value = uri.toString()
+            mime.contains("csv", ignoreCase = true) || name.endsWith(".csv", ignoreCase = true) ->
+                incomingCsvRequest.value = uri.toString()
+        }
     }
 
     override fun onStop() {
@@ -336,7 +374,11 @@ class MainActivity : ComponentActivity() {
 fun AppRoot(
     addWidgetShortcut: Boolean = false,
     openTodosShortcut: Boolean = false,
-    onOpenTodosShown: () -> Unit = {}
+    onOpenTodosShown: () -> Unit = {},
+    incomingIcsUri: String? = null,
+    onIncomingIcsShown: () -> Unit = {},
+    incomingCsvUri: String? = null,
+    onIncomingCsvShown: () -> Unit = {}
 ) {
     val st by Repo.state.collectAsState()
     val contentHaze = LocalContentHaze.current
@@ -374,6 +416,52 @@ fun AppRoot(
             if (subStack.lastOrNull() != SubPage.TodoList) push(SubPage.TodoList)
             onOpenTodosShown()
         }
+    }
+
+    // 从微信等 App「用其他应用打开」.ics：压入导入页并带上 Uri
+    LaunchedEffect(incomingIcsUri) {
+        if (incomingIcsUri != null) {
+            push(SubPage.ImportIcsUri(incomingIcsUri))
+            onIncomingIcsShown()
+        }
+    }
+
+    // 从微信等 App「用其他应用打开」.csv：自动识别是上课时间还是课程表，识别不出再弹窗让用户选
+    val appCtx = LocalContext.current
+    var csvKindPicker by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(incomingCsvUri) {
+        val uriStr = incomingCsvUri ?: return@LaunchedEffect
+        val bytes = runCatching {
+            appCtx.contentResolver.openInputStream(android.net.Uri.parse(uriStr))
+                ?.use { it.readBytes() }
+        }.getOrNull()
+        onIncomingCsvShown()
+        when (bytes?.let { detectCsvKind(it, Repo.state.value) }) {
+            0 -> push(SubPage.ImportTimeTableUri(uriStr))
+            1 -> push(SubPage.ImportCsvUri(uriStr))
+            else -> csvKindPicker = uriStr
+        }
+    }
+    if (csvKindPicker != null) {
+        AlertDialog(
+            onDismissRequest = { csvKindPicker = null },
+            title = { Text("这是哪种 CSV？") },
+            text = { Text("自动识别不出来，帮我选一下这是哪一类文件～") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val u = csvKindPicker
+                    csvKindPicker = null
+                    if (u != null) push(SubPage.ImportTimeTableUri(u))
+                }) { Text("上课时间") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    val u = csvKindPicker
+                    csvKindPicker = null
+                    if (u != null) push(SubPage.ImportCsvUri(u))
+                }) { Text("课程表") }
+            }
+        )
     }
 
     BackHandler(enabled = subStack.isNotEmpty()) { pop() }
@@ -508,6 +596,19 @@ fun AppRoot(
                         SubPage.ImportZf -> ImportZfScreen(onBack = { pop() })
                         SubPage.ImportCsv -> ImportCsvScreen(onBack = { pop() })
                         SubPage.ImportIcs -> ImportIcsScreen(onBack = { pop() })
+                        is SubPage.ImportIcsUri -> ImportIcsScreen(
+                            onBack = { pop() },
+                            sourceUri = s.uri
+                        )
+                        is SubPage.ImportCsvUri -> ImportCsvScreen(
+                            onBack = { pop() },
+                            sourceUri = s.uri
+                        )
+                        is SubPage.ImportTimeTableUri -> TimeTableScreen(
+                            timeTableId = st.currentTimeTableId,
+                            onBack = { pop() },
+                            sourceUri = s.uri
+                        )
                         SubPage.Grades -> GradesScreen(onBack = { pop() })
                         SubPage.MonthCalendar -> MonthScreen(onBack = { pop() })
                         SubPage.TodoList -> TodoScreen(onBack = { pop() })

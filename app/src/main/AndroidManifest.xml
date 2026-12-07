@@ -29,7 +29,39 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <!-- 微信 / 文件管理器里「用其他应用打开」.ics：标准 MIME 匹配 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/calendar" />
+            </intent-filter>
+            <!-- 有些 App 会把 .ics 标成 application/octet-stream，这里按文件后缀兜底 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:pathPattern=".*\\.ics" />
+                <data android:scheme="content" android:pathPattern=".*\\.ICS" />
+            </intent-filter>
+            <!-- 微信 / 文件管理器里「用其他应用打开」.csv：标准 MIME 匹配（两类 CSV 在 App 内自动识别） -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/csv" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/comma-separated-values" />
+            </intent-filter>
+            <!-- 有些 App 会把 .csv 标成 application/octet-stream，这里按文件后缀兜底 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:pathPattern=".*\\.csv" />
+                <data android:scheme="content" android:pathPattern=".*\\.CSV" />
+            </intent-filter>
+        </activity>
 
         <!--
           「软件图标」切换：每款图标一个 alias，同一时刻只启用一个。

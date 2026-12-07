@@ -31,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.anon.schedule.data.AppState
 import com.anon.schedule.data.CourseBean
 import com.anon.schedule.data.DetailBean
 import com.anon.schedule.data.IcsImport
@@ -208,20 +210,27 @@ fun ImportZfScreen(onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ImportCsvScreen(onBack: () -> Unit) {
+fun ImportCsvScreen(onBack: () -> Unit, sourceUri: String? = null) {
     val context = LocalContext.current
     var status by remember { mutableStateOf("选择一个 CSV 文件导入（UTF-8 / GBK 编码都行）") }
     var pending by remember { mutableStateOf<List<RawCourse>>(emptyList()) }
 
+    fun loadFromUri(uri: android.net.Uri) {
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()?.let(::decodeCsvBytes)
+        pending = if (text == null) emptyList() else parseCsv(text, Repo.state.value)
+        status = if (pending.isEmpty()) "没有解析到课程，检查一下文件格式？"
+        else "解析到 ${pending.size} 条课程安排，点「确认导入」加进课表"
+    }
+
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val text = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            }.getOrNull()?.let(::decodeCsvBytes)
-            pending = if (text == null) emptyList() else parseCsv(text)
-            status = if (pending.isEmpty()) "没有解析到课程，检查一下文件格式？"
-            else "解析到 ${pending.size} 条课程安排，点「确认导入」加进课表"
-        }
+        if (uri != null) loadFromUri(uri)
+    }
+
+    // 从微信等 App「用其他应用打开」进来：直接解析传进来的那个文件
+    LaunchedEffect(sourceUri) {
+        if (sourceUri != null) loadFromUri(android.net.Uri.parse(sourceUri))
     }
 
     Scaffold(
@@ -298,7 +307,7 @@ fun ImportCsvScreen(onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ImportIcsScreen(onBack: () -> Unit) {
+fun ImportIcsScreen(onBack: () -> Unit, sourceUri: String? = null) {
     val context = LocalContext.current
     val st by Repo.state.collectAsState()
     val tableName = st.tables.firstOrNull { it.id == st.currentTableId }?.name ?: "我的课表"
@@ -308,38 +317,45 @@ fun ImportIcsScreen(onBack: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<List<RawCourse>>(emptyList()) }
 
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val text = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?.toString(Charsets.UTF_8)
-            }.getOrNull()
-            if (text == null) {
-                pending = emptyList()
-                failed = true
-                status = "这个文件读不出来，换一个试试？"
-            } else {
-                IcsImport.parse(text, Repo.state.value).fold(
-                    onSuccess = { list ->
-                        pending = list.map {
-                            RawCourse(
-                                name = it.name, day = it.day,
-                                startNode = it.startNode, step = it.step,
-                                startWeek = it.startWeek, endWeek = it.endWeek, type = it.type,
-                                teacher = it.teacher, room = it.room
-                            )
-                        }
-                        failed = false
-                        status = "解析到 ${pending.size} 条课程安排，点「确认导入」加进「$tableName」"
-                    },
-                    onFailure = { e ->
-                        pending = emptyList()
-                        failed = true
-                        status = e.message ?: "解析失败，检查一下文件是不是标准的 .ics？"
+    fun loadFromUri(uri: android.net.Uri) {
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?.toString(Charsets.UTF_8)
+        }.getOrNull()
+        if (text == null) {
+            pending = emptyList()
+            failed = true
+            status = "这个文件读不出来，换一个试试？"
+        } else {
+            IcsImport.parse(text, Repo.state.value).fold(
+                onSuccess = { list ->
+                    pending = list.map {
+                        RawCourse(
+                            name = it.name, day = it.day,
+                            startNode = it.startNode, step = it.step,
+                            startWeek = it.startWeek, endWeek = it.endWeek, type = it.type,
+                            teacher = it.teacher, room = it.room
+                        )
                     }
-                )
-            }
+                    failed = false
+                    status = "解析到 ${pending.size} 条课程安排，点「确认导入」加进「$tableName」"
+                },
+                onFailure = { e ->
+                    pending = emptyList()
+                    failed = true
+                    status = e.message ?: "解析失败，检查一下文件是不是标准的 .ics？"
+                }
+            )
         }
+    }
+
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) loadFromUri(uri)
+    }
+
+    // 从微信等其它 App「用其他应用打开」进来：直接解析传进来的那个文件
+    LaunchedEffect(sourceUri) {
+        if (sourceUri != null) loadFromUri(android.net.Uri.parse(sourceUri))
     }
 
     Scaffold(
@@ -422,6 +438,23 @@ fun ImportIcsScreen(onBack: () -> Unit) {
 }
 
 // ============================ 解析 ============================
+
+/**
+ * 外部打开的 CSV 自动识别是哪一类：
+ * 0 = 上课时间（每行两列 HH:mm），1 = 课程表，-1 = 认不出
+ */
+fun detectCsvKind(bytes: ByteArray, st: AppState? = null): Int {
+    val text = decodeCsvBytes(bytes)
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (lines.isEmpty()) return -1
+    val timeRe = Regex("""^\d{1,2}:\d{2}$""")
+    val timeRows = lines.count { line ->
+        val cells = line.split(',').map { it.trim() }
+        cells.size == 2 && cells.all { timeRe.matches(it) }
+    }
+    if (timeRows >= (lines.size + 1) / 2) return 0
+    return if (parseCsv(text, st).isNotEmpty()) 1 else -1
+}
 
 /** 解析后的一条课程安排 */
 data class RawCourse(
@@ -594,8 +627,50 @@ private fun compressWeeks(weeks: List<Int>): List<Triple<Int, Int, Int>> {
     return spans
 }
 
+/** 单元格是不是 "HH:mm" 形式的时间 */
+private val timeCellRe = Regex("""^\d{1,2}:\d{2}$""")
+
+/** 时间统一成两位数小时，避免 "8:00" 和 "08:00" 匹配不上 */
+private fun normTime(text: String): String {
+    val parts = text.trim().split(':')
+    if (parts.size != 2) return text.trim()
+    val h = parts[0].trim().toIntOrNull() ?: return text.trim()
+    val m = parts[1].trim().toIntOrNull() ?: return text.trim()
+    return "%02d:%02d".format(h, m)
+}
+
+/** "周一" / "星期一" / "一" / "1" → 1..7，认不出返回 0 */
+private fun dayNameToIndex(text: String): Int {
+    val t = text.trim()
+    t.toIntOrNull()?.let { return it }
+    val names = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    names.indexOfFirst { it == t || "星期${it[1]}" == t || it[1].toString() == t }.let { if (it >= 0) return it + 1 }
+    return 0
+}
+
+/** 解析 "12.7" / "12-7" / "2026-12-07" / "12月7日" 这类日期，没写年份就按学期开始日期补 */
+private fun parseMonthDay(text: String, semesterStart: java.time.LocalDate): java.time.LocalDate? {
+    val nums = Regex("""\d+""").findAll(text.trim()).map { it.value }.toList()
+    if (nums.size < 2) return null
+    val month: Int
+    val day: Int
+    val explicitYear: Int?
+    if (nums.size >= 3) {
+        explicitYear = nums[0].toIntOrNull() ?: return null
+        month = nums[1].toIntOrNull() ?: return null
+        day = nums[2].toIntOrNull() ?: return null
+    } else {
+        explicitYear = null
+        month = nums[0].toIntOrNull() ?: return null
+        day = nums[1].toIntOrNull() ?: return null
+    }
+    if (month !in 1..12 || day !in 1..31) return null
+    val year = explicitYear ?: (semesterStart.year + if (month < semesterStart.monthValue) 1 else 0)
+    return runCatching { java.time.LocalDate.of(year, month, day) }.getOrNull()
+}
+
 /** CSV 文本 → 课程安排。模板 7 列：课程名称,星期,开始节数,结束节数,老师,地点,周数 */
-fun parseCsv(text: String): List<RawCourse> {
+fun parseCsv(text: String, st: AppState? = null): List<RawCourse> {
     val result = ArrayList<RawCourse>()
     for (line in text.lineSequence()) {
         val raw = line.trim()
@@ -606,6 +681,67 @@ fun parseCsv(text: String): List<RawCourse> {
             head.equals("name", true) || head.equals("course", true)
         ) {
             continue // 表头
+        }
+
+        // 本 App「某一周导出」的 7 列格式：日期,星期,开始时间,结束时间,课程,教师,地点
+        // 只能还原文件里那一周：周次由日期和开学日期算，节次由上课时间反查
+        if (st != null && cols.size >= 7 &&
+            timeCellRe.matches(cols[2].trim()) && timeCellRe.matches(cols[3].trim())
+        ) {
+            val dayByText = dayNameToIndex(cols[1])
+            val startTime = normTime(cols[2])
+            val endTime = normTime(cols[3])
+            val startNode = st.slots.indexOfFirst { normTime(it.start) == startTime } + 1
+            val endNode = st.slots.indexOfFirst { normTime(it.end) == endTime } + 1
+            val semesterStart = Repo.startDate(st, st.currentTableId)
+            val date = if (semesterStart != null) parseMonthDay(cols[0], semesterStart) else null
+            if (date != null && semesterStart != null && dayByText in 1..7 &&
+                startNode >= 1 && endNode >= startNode
+            ) {
+                val week = Repo.weekOf(st, date, st.currentTableId) ?: 0
+                if (week >= 1) {
+                    result += RawCourse(
+                        name = cols[4].trim(), day = dayByText,
+                        startNode = startNode.coerceIn(1, 12),
+                        step = (endNode - startNode + 1).coerceIn(1, 8),
+                        startWeek = week.coerceIn(1, 30),
+                        endWeek = week.coerceIn(1, 30),
+                        type = 0,
+                        teacher = cols[5].trim(),
+                        room = cols[6].trim()
+                    )
+                    continue
+                }
+            }
+        }
+
+        // 本 App「全学期导出」的 11 列格式：
+        // 课程,教师,地点,星期,开始节次,结束节次,开始时间,结束时间,起始周,结束周,周次
+        if (cols.size >= 11) {
+            val dayByText = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+                .indexOf(cols[3].trim()) + 1
+            val day = if (dayByText in 1..7) dayByText else cols[3].toIntOrNull() ?: 0
+            val startNode = cols[4].toIntOrNull() ?: 0
+            val endNode = cols[5].toIntOrNull() ?: startNode
+            val startWeek = cols[8].toIntOrNull() ?: 0
+            val endWeek = cols[9].toIntOrNull() ?: startWeek
+            if (day in 1..7 && startNode >= 1 && endNode >= startNode && startWeek >= 1) {
+                result += RawCourse(
+                    name = head, day = day,
+                    startNode = startNode.coerceIn(1, 12),
+                    step = (endNode - startNode + 1).coerceIn(1, 8),
+                    startWeek = startWeek.coerceIn(1, 30),
+                    endWeek = endWeek.coerceIn(1, 30),
+                    type = when (cols[10].trim()) {
+                        "单周" -> 1
+                        "双周" -> 2
+                        else -> 0
+                    },
+                    teacher = cols[1].trim(),
+                    room = cols[2].trim()
+                )
+                continue
+            }
         }
 
         // 旧 9 列格式兼容：课程名称,星期,开始节次,节数,开始周,结束周,周次类型,教师,地点

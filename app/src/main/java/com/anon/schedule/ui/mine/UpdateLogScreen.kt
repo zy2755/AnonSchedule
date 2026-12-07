@@ -35,6 +35,21 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.9.2",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-07",
+                items = listOf(
+                    "支持从微信等应用「用其他应用打开」直接导入：.ics 日历文件、课程表 CSV、上课时间 CSV 都能选「课程表」打开",
+                    "CSV 进 App 后自动识别是「上课时间」还是「课程表」，识别不出会弹窗让你选一次",
+                    "修复：本 App「全学期导出」的 CSV 不能再导回来的问题，现在能直接导入",
+                    "修复：本 App「某一周导出」的 CSV 也能导入了：周次由日期和开学日期推算，节次由上课时间反查（只能还原文件里那一周）",
+                    "版本：升级到 1.9.2"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.9.1",
         days = listOf(
             UpdateDay(

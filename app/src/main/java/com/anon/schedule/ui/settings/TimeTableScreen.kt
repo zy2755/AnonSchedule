@@ -72,7 +72,7 @@ import com.anon.schedule.data.TimeTableBean
 /** 上课时间：照 WakeUp「编辑时间表」排版，每节一行：第 N 节 + [开始] - [结束] */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimeTableScreen(timeTableId: Long, onBack: () -> Unit) {
+fun TimeTableScreen(timeTableId: Long, onBack: () -> Unit, sourceUri: String? = null) {
     val st by Repo.state.collectAsState()
     val context = LocalContext.current
     // 正在编辑的那套时间表；从列表页点进来时一定有，找不到就退回当前生效的
@@ -109,6 +109,21 @@ fun TimeTableScreen(timeTableId: Long, onBack: () -> Unit) {
                 Toast.makeText(context, "没找到时间，检查下文件格式？", Toast.LENGTH_SHORT).show()
             } else {
                 // 只替换正在编辑的这套；想保留旧的请在列表页先新建一套再导入
+                slots = parsed
+                Toast.makeText(context, "已导入 ${parsed.size} 节，记得点右上角保存", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // 从微信等 App「用其他应用打开」进来：直接导入上课时间
+    LaunchedEffect(sourceUri) {
+        if (sourceUri != null) {
+            val parsed = runCatching {
+                readSlotsFromUri(context, android.net.Uri.parse(sourceUri))
+            }.getOrNull()
+            if (parsed.isNullOrEmpty()) {
+                Toast.makeText(context, "没找到时间，检查下文件格式？", Toast.LENGTH_SHORT).show()
+            } else {
                 slots = parsed
                 Toast.makeText(context, "已导入 ${parsed.size} 节，记得点右上角保存", Toast.LENGTH_SHORT).show()
             }

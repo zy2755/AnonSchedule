@@ -151,6 +151,40 @@ data class Settings(
     val gpaArithmetic: Boolean = false      // 平均分/绩点口径：false=学分加权（默认） true=算术平均
 )
 
+/** 学习通课程（网课）进度缓存：每次同步覆盖数值，hidden 是用户手动隐藏标记 */
+@Serializable
+data class CxProgressCourse(
+    val courseId: String,
+    val classId: String,
+    val cpi: String = "",
+    val name: String = "",
+    val totalJobs: Int = 0,      // 章节任务点总数
+    val doneJobs: Int = 0,       // 已完成任务点数
+    val unknown: Boolean = false, // 完成数没取到（只有总数），页面显示「—」
+    val synced: Boolean = false,  // 是否已拉过这门课的章节/任务点详情
+    val beginDate: Long = 0L,    // 开课日期（epochDay，0=未知）
+    val review: Boolean = false, // 章节处于复习状态（通常说明课程已结束）
+    val hidden: Boolean = false, // 手动隐藏（老学期课程不手动结课时用）
+    val error: String = "",      // 本次同步的失败原因，空=成功
+    val updatedAt: Long = 0L     // 上次同步时间（毫秒）
+)
+
+/** 智慧树（知到）课程进度缓存：百分比来自官方「我的学堂」页的「我的进度」，只读统计 */
+@Serializable
+data class ZhsProgressCourse(
+    val courseId: String,               // 课程唯一 id（recruitAndCourseId 或 courseId）
+    val recruitId: String = "",
+    val name: String = "",
+    val percent: Double = -1.0,         // 我的进度 %（-1 = 没取到）
+    val standardPercent: Double = -1.0, // 标准进度 %（-1 = 没取到）
+    val url: String = "",               // 课程学习页链接
+    val ended: Boolean = false,         // 已结束/已完成的课
+    val synced: Boolean = false,        // 是否已读到进度
+    val hidden: Boolean = false,        // 手动隐藏
+    val error: String = "",
+    val updatedAt: Long = 0L
+)
+
 @Serializable
 data class AppState(
     val tables: List<TableBean> = listOf(TableBean()),
@@ -164,6 +198,8 @@ data class AppState(
     val todos: List<CourseTodo> = emptyList(),  // 课程待办/规划
     val grades: List<GradeBean> = emptyList(),  // 教务成绩（多学期累积）
     val gradeTabOrder: List<String> = emptyList(),  // 成绩页标签顺序（"学年|学期"），长按调整后保存
+    val cxProgress: List<CxProgressCourse> = emptyList(), // 学习通网课进度（最近一次同步结果）
+    val zhsProgress: List<ZhsProgressCourse> = emptyList(), // 智慧树网课进度（最近一次同步结果）
     val settings: Settings = Settings()
 )
 

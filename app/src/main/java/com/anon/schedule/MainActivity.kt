@@ -114,6 +114,7 @@ import com.anon.schedule.ui.importer.ImportZfScreen
 import com.anon.schedule.ui.importer.detectCsvKind
 import com.anon.schedule.ui.mine.AcademicScreen
 import com.anon.schedule.ui.mine.ChaoxingScreen
+import com.anon.schedule.ui.mine.CourseProgressScreen
 import com.anon.schedule.ui.mine.GradesScreen
 import com.anon.schedule.ui.mine.MineScreen
 import com.anon.schedule.ui.mine.UBangScreen
@@ -215,6 +216,7 @@ sealed class SubPage {
     data object Academic : SubPage()
     data object UBang : SubPage()
     data object Chaoxing : SubPage()
+    data object CourseProgress : SubPage()
     data object UpdateLog : SubPage()
     data object AppIcon : SubPage()
     data object TableManage : SubPage()
@@ -566,6 +568,7 @@ fun AppRoot(
                             onAcademic = { push(SubPage.Academic) },
                             onUBang = { push(SubPage.UBang) },
                             onChaoxing = { push(SubPage.Chaoxing) },
+                            onCourseProgress = { push(SubPage.CourseProgress) },
                             onUpdateLog = { push(SubPage.UpdateLog) },
                             onTodos = { push(SubPage.TodoList) }
                         )
@@ -615,6 +618,7 @@ fun AppRoot(
                         SubPage.Academic -> AcademicScreen(onBack = { pop() })
                         SubPage.UBang -> UBangScreen(onBack = { pop() })
                         SubPage.Chaoxing -> ChaoxingScreen(onBack = { pop() })
+                        SubPage.CourseProgress -> CourseProgressScreen(onBack = { pop() })
                         SubPage.UpdateLog -> UpdateLogScreen(onBack = { pop() })
                         SubPage.AppIcon -> AppIconScreen(onBack = { pop() })
                         SubPage.TableManage -> TableManageScreen(

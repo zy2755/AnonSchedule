@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
@@ -71,6 +72,7 @@ fun MineScreen(
     onAcademic: () -> Unit,
     onUBang: () -> Unit,
     onChaoxing: () -> Unit,
+    onCourseProgress: () -> Unit,
     onUpdateLog: () -> Unit,
     onTodos: () -> Unit = {}
 ) {
@@ -179,13 +181,15 @@ fun MineScreen(
         SectionTitle("学习通")
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
-            onClick = { showChaoxingTip = true },
             contentPadding = listCardPadding
         ) {
+            MineEntryRow(Icons.Default.PlayArrow, "网课进度", listRowPadding, onCourseProgress)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable { showChaoxingTip = true }
                     .then(listRowPadding)
             ) {
                 Icon(Icons.Default.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

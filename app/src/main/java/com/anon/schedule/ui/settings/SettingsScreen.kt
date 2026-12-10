@@ -393,22 +393,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit) {
             GroupLabel("外观")
             GroupCard {
                 GroupRow(
-                    icon = Icons.Default.Palette,
-                    tileColor = TilePurple,
-                    title = "液态玻璃",
-                    subtitle = if (global.liquidGlass)
-                        "开启：底部导航栏真模糊 + 边缘折射"
-                    else "关闭：仅普通磨砂，滑块可调卡片不透明度",
-                    trailing = {
-                        PillSwitch(
-                            checked = global.liquidGlass,
-                            onCheckedChange = { on ->
-                                Repo.update { s -> s.copy(settings = s.settings.copy(liquidGlass = on)) }
-                            }
-                        )
-                    }
-                )
-                GroupRow(
                     icon = Icons.Default.DarkMode,
                     tileColor = TileOrange,
                     title = "主题",

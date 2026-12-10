@@ -117,6 +117,51 @@ class ChaoxingProgressLogicTest {
     }
 
     @Test
+    fun `有课表时课表外课程自动隐藏且不算手动隐藏`() {
+        val anchor = LocalDate.of(2025, 9, 1).toEpochDay()
+        val list = listOf(
+            course(id = "1", name = "通信原理（2025-2026-1）", begin = anchor),
+            course(id = "2", name = "大学生心理健康教育（2025-2026-1）", begin = anchor),
+            course(id = "3", name = "大学物理（2025-2026-1）", begin = anchor)
+        )
+        val timetable = setOf("通信原理(电子信息工程、通信工程专业)")
+        // 另外两门也在这个学期，但课表里没有 → 本学期只留通信原理
+        assertEquals(
+            listOf("1"),
+            ChaoxingProgressLogic.filtered(list, CxProgressFilter.Semester, timetable).map { it.courseId }
+        )
+        // 自动隐藏不写 hidden 标记，「全部」里能看到，「已隐藏」仍只有手动隐藏的
+        assertEquals(
+            listOf("1", "2", "3"),
+            ChaoxingProgressLogic.filtered(list, CxProgressFilter.All, timetable).map { it.courseId }
+        )
+        assertTrue(ChaoxingProgressLogic.filtered(list, CxProgressFilter.Hidden, timetable).isEmpty())
+    }
+
+    @Test
+    fun `课表为空时退回日期判断`() {
+        val anchor = LocalDate.of(2025, 9, 1).toEpochDay()
+        val list = listOf(
+            course(id = "1", begin = anchor),
+            course(id = "2", begin = LocalDate.of(2025, 1, 1).toEpochDay())
+        )
+        assertEquals(
+            listOf("1"),
+            ChaoxingProgressLogic.filtered(list, CxProgressFilter.Semester, emptySet()).map { it.courseId }
+        )
+    }
+
+    @Test
+    fun `有课表时只自动同步课表里的课`() {
+        val list = listOf(
+            course(id = "1", name = "形势与政策（2025-2026-1）", synced = false),
+            course(id = "2", name = "通信原理（2025-2026-1）", synced = false)
+        )
+        val targets = ChaoxingProgressLogic.autoTargets(list, setOf("通信原理"))
+        assertEquals(listOf("2"), targets.map { it.courseId })
+    }
+
+    @Test
     fun `汇总跳过完成数未知的课程`() {
         val list = listOf(
             course(id = "1", total = 10, done = 4),

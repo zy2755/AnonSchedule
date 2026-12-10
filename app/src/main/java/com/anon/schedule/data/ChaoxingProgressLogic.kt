@@ -14,11 +14,14 @@ enum class CxProgressFilter {
 /**
  * 学习通网课进度的纯逻辑：老学期判定、筛选与汇总。
  *
- * 老学期怎么认：学习通里老师不点结课，课程会一直留在列表里。
- * 不能拿「课表开学日期」直接比——没设置过开学日期时 App 会补一个临时值（本周一），
- * 拿它减 45 天会把本学期的课全部误伤。这里改用「最新开课日期」当锚点：
- * 比最新一课早 120 天以上的课视为老学期；课程名和当前课表重名的强制保留；
- * 章节处于复习状态（review）的也归为已结束。
+ * 「本学期」口径：学习通里老师不点结课，课程会一直留在列表里，还有选修、重修等
+ * 课表里根本没有的课。所以有课表时以课表为准——课程名归一化后和当前课表对不上就
+ * 自动隐藏（不算手动隐藏，切到「全部」仍能看到）。课表为空（还没导入）时退回日期
+ * 启发式，避免整页空白。
+ *
+ * 日期启发式：不能拿「课表开学日期」直接比——没设置过开学日期时 App 会补一个临时值
+ * （本周一），拿它减 45 天会把本学期的课全部误伤。这里改用「最新开课日期」当锚点：
+ * 比最新一课早 120 天以上的课视为老学期；章节处于复习状态（review）的也归为已结束。
  */
 object ChaoxingProgressLogic {
 
@@ -71,7 +74,9 @@ object ChaoxingProgressLogic {
         currentCourseNames: Set<String>,
         yearTag: String? = null
     ): Boolean {
-        if (matchedCurrent(course, currentCourseNames)) return true
+        // 有课表时以课表为准：课表里没有同名课就自动隐藏（选修、重修、别的学期都算）
+        if (currentCourseNames.isNotEmpty()) return matchedCurrent(course, currentCourseNames)
+        // 还没导入课表：退回日期/学年启发式
         if (course.review) return false
         if (course.beginDate > 0L) return !isOldSemester(course, anchor)
         // 还没同步详情：先看课程名里的学年，比当前学年旧的就归到「全部」
@@ -102,18 +107,21 @@ object ChaoxingProgressLogic {
     }
 
     /**
-     * 自动同步的候选：最优先当前课表里已有的课（归一化同名），其次当前学年的课，
-     * 最后是没有学年信息的课；明确标着旧学年的课不自动抓，避免一次打几十个请求触发学习通风控。
+     * 自动同步的候选：课表非空时只同步课表里已有的课（归一化同名），和「本学期」口径一致；
+     * 课表为空时按「当前学年 → 无学年信息」的顺序兜底。已同步、手动隐藏的不再重复抓，
+     * 一次最多 limit 门，避免打太多请求触发学习通风控。
      */
     fun autoTargets(
         list: List<CxProgressCourse>,
         currentCourseNames: Set<String>,
         limit: Int = 4
     ): List<CxProgressCourse> {
+        val hasTable = currentCourseNames.isNotEmpty()
         val tag = yearTag(list.map { it.name })
         fun score(c: CxProgressCourse): Int {
             if (c.synced || c.hidden) return -1
             if (matchedCurrent(c, currentCourseNames)) return 4
+            if (hasTable) return 0
             if (tag != null && c.name.contains(tag)) return 3
             if (!Regex("20\\d{2}").containsMatchIn(c.name)) return 1
             return 0

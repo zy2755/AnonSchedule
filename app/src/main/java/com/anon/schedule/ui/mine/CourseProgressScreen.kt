@@ -686,15 +686,23 @@ private fun ChaoxingProgressTab(refreshTick: Int, holder: ProgressWebHolder, reg
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item { SummaryCard(summary, lastSync, loading, status) }
-                    item { FilterRow(filterIndex) { filterIndex = it } }
+                    item {
+                        FilterRow(
+                            index = filterIndex,
+                            hint = "本学期只显示课表里的课，课表外自动隐藏（切「全部」可查看）"
+                        ) { filterIndex = it }
+                    }
 
                     if (shown.isEmpty()) {
                         item {
                             Text(
                                 when (filter) {
                                     CxProgressFilter.Semester ->
-                                        if (st.cxProgress.isEmpty()) "还没有同步过，点右上角刷新一下～"
-                                        else "本学期没有需要关注的课程了，去「全部」里看看？"
+                                        when {
+                                            st.cxProgress.isEmpty() -> "还没有同步过，点右上角刷新一下～"
+                                            currentNames.isNotEmpty() -> "本学期的课和当前课表都没对上，去「全部」看看？"
+                                            else -> "本学期没有需要关注的课程了，去「全部」里看看？"
+                                        }
                                     CxProgressFilter.All -> "没有课程数据，点右上角刷新试试"
                                     CxProgressFilter.Hidden -> "还没有手动隐藏的课程"
                                 },
@@ -954,14 +962,24 @@ private fun PlatformRow(selected: Int, modifier: Modifier = Modifier, onSelect: 
 }
 
 @Composable
-internal fun FilterRow(index: Int, onSelect: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val labels = listOf("本学期", "全部", "已隐藏")
-        labels.forEachIndexed { i, label ->
-            FilterChip(
-                selected = index == i,
-                onClick = { onSelect(i) },
-                label = { Text(label) }
+internal fun FilterRow(index: Int, hint: String? = null, onSelect: (Int) -> Unit) {
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val labels = listOf("本学期", "全部", "已隐藏")
+            labels.forEachIndexed { i, label ->
+                FilterChip(
+                    selected = index == i,
+                    onClick = { onSelect(i) },
+                    label = { Text(label) }
+                )
+            }
+        }
+        if (hint != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = cardSecondaryColor()
             )
         }
     }

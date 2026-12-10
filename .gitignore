@@ -23,11 +23,21 @@ keystore.properties
 
 # 本地备份（历史改动快照，不进版本库）
 .backup/
+_backup/
+_bak_*/
 
-# 本地临时产物（交接草稿、调试截图、R8 replay 日志），只留在工作区
+# 本地临时产物（交接草稿、调试截图、调试日志、R8 replay 日志），只留在工作区
 HANDOFF_*.md
 /jump.png
 replay_pid*.log
+debug.log
+.screenshots/
+
+# 编辑器/工具本地配置
+.trae/
+
+# 本地导入用的课表样本（个人数据，不进版本库）
+/齐鲁理工学院作息时间表A区.csv
 
 # 宣传站工作目录（已发布到 gh-pages 分支，本地草稿不进版本库）
 /2026-11-17/

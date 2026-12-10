@@ -6,9 +6,9 @@
 
 ## 下载
 
-最新版本 **v1.10.0**：[Releases](https://github.com/zy2755/AnonSchedule/releases/latest)
+最新版本 **v1.10.1**：[Releases](https://github.com/zy2755/AnonSchedule/releases/latest)
 
-下载 `AnonSchedule-v1.10.0.apk` 覆盖安装即可，数据会保留（Android 8.0+）。
+下载 `AnonSchedule-v1.10.1.apk` 覆盖安装即可，数据会保留（Android 8.0+）。
 
 ## 功能
 
@@ -37,7 +37,7 @@
 | 序列化 | kotlinx.serialization |
 | minSdk / targetSdk | 26 / 35 |
 | JDK | 17 |
-| 当前版本 | 1.10.0（versionCode 40） |
+| 当前版本 | 1.10.1（versionCode 41） |
 
 ## 构建
 

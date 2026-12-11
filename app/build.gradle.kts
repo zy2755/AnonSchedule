@@ -89,8 +89,8 @@ dependencies {
     // 等构建链整体升级后再迁移。
     implementation("dev.chrisbanes.haze:haze:1.7.1")
 
-    // 液态玻璃底栏（LiquidDock 0.1.0，本地 maven 发布，含 Kyant Backdrop/Shapes）
-    implementation("io.github.allenyelgerhash:liquid-dock:0.1.0")
+    // 液态玻璃底栏（LiquidDock 源码内置模块，Apache-2.0）
+    implementation(project(":liquid-dock"))
 
     // 课表纯逻辑（CourseLogic）的单元测试，跑在 JVM 上，不需要真机
     testImplementation("junit:junit:4.13.2")

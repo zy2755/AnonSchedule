@@ -1,0 +1,23 @@
+LiquidDock
+Copyright 2026 allenyelger-hash
+
+Built on Kyant's io.github.kyant0:backdrop:2.0.1 and io.github.kyant0:shapes:1.2.1.
+
+LiquidBottomTabs, LiquidBottomTab, LiquidButton, DampedDragAnimation,
+InteractiveHighlight, and DragGestureInspector are adapted from AndroidLiquidGlass,
+https://github.com/Kyant0/AndroidLiquidGlass
+revision 65ab177e90e5c1d8c62e70cf7755841982da65f6, Copyright 2025 Kyant,
+licensed under the Apache License, Version 2.0. DockLens includes adaptations
+of the upstream runtime shader effect. The upstream license is reproduced in
+third_party/AndroidLiquidGlass-LICENSE.txt and in the sample APK assets.
+
+The adaptation adds single-scale geometry, a proportional white label and badge
+system, symmetric unscaled base/label recordings, separate external shadow
+caches, rounded shader padding, and three calibrated optical passes. It adapts
+the gesture and spring pipeline to the Compose frame clock, adds live dwell
+selection, and synchronizes hit testing, cancellation, optical lift, and focus
+handoff with externally owned selection. It includes separate fallbacks for
+blur-capable devices and for devices without live Backdrop support.
+
+No affiliation with or endorsement by the upstream project or any third-party
+application is implied.

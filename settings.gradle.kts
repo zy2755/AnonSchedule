@@ -10,11 +10,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // LiquidDock（自发布，含 Kyant Backdrop/Shapes）
-        mavenLocal()
     }
 }
 
 rootProject.name = "CourseTable"
 include(":app")
+include(":core")
+include(":liquid-dock")
 include(":core")

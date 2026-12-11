@@ -134,6 +134,10 @@ import com.anon.schedule.ui.theme.AppTheme
 import com.anon.schedule.ui.theme.CardAlphaPreview
 import com.anon.schedule.ui.theme.CardAlphaProvider
 import com.anon.schedule.ui.theme.LocalContentHaze
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.allenyelgerhash.liquiddock.LiquidDock
+import io.github.allenyelgerhash.liquiddock.LiquidDockTab
 import com.anon.schedule.ui.theme.LocalHasBackground
 import com.anon.schedule.ui.theme.LocalPaletteDarkBarAccent
 import com.anon.schedule.ui.theme.LocalWallpaperHaze
@@ -472,11 +476,16 @@ fun AppRoot(
         // 药丸尺寸只用来算三等分格宽；位置不再需要（手写快照链路已删）。
         var pillSize by remember { mutableStateOf(IntSize.Zero) }
 
+        // LiquidDock 的折射源：整页（背景 + 内容）录进 Backdrop，供底栏透镜采样。
+        // API 31 以下 Backdrop 不可用，传 null 时 LiquidDock 自己渲染着色兜底。
+        val backdrop = if (android.os.Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
+
         // 主内容 = 悬浮底栏的采样源。Haze 自己按平台选 RenderEffect / RenderScript /
         // 兜底 scrim，并在滚动时逐帧同步；不再有 30fps 快照节流与模拟器频闪 workaround。
         Box(
             Modifier
                 .fillMaxSize()
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                 .then(if (contentHaze != null) Modifier.hazeSource(state = contentHaze) else Modifier)
         ) {
             // 主题渐变中 surface 亮度是连续变化的：按亮度平滑过渡遮罩色，避免中途由白突然转黑。
@@ -649,20 +658,24 @@ fun AppRoot(
             }
         }
 
-        // 悬浮药丸底栏：玻璃层交给 Haze，动效只保留跟手胶囊 + 弹簧吸附
+        // 液态玻璃底栏（LiquidDock）：选中胶囊 + 凸出透镜 + 页面/文字双路折射
         if (navVisible) {
-            GlassPillNav(
-                selected = tab,
+            LiquidDock(
+                backdrop = backdrop,
+                tabs = navTabs,
+                selectedIndex = tab,
                 onSelect = { tab = it },
-                hazeState = contentHaze,
-                darkBar = isDarkMode(st.settings.themeMode),
-                pillSize = pillSize,
-                onPillLayout = { s -> pillSize = s },
-                modifier = Modifier.align(Alignment.BottomCenter)
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
             )
         }
     }
 }
+
+/** 底栏三个槽位：顺序必须与 TabSlot 的索引一致（0 今日课表 / 1 课表 / 2 我的） */
+private val navTabs = listOf("今日课表", "课表", "我的").map { LiquidDockTab(it) }
 
 /** tab 容器：非选中时移出屏幕（屏蔽触摸）且不绘制，但保持组合——切 tab 零重组 */
 @Composable

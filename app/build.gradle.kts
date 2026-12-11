@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -17,7 +18,7 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.anon.schedule"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.anon.schedule"
@@ -52,9 +53,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
     }
@@ -65,23 +63,19 @@ android {
     }
 }
 
-// Haze 1.7.1 把 androidx.activity 整组（atomic group）抬到 1.11.0，
-// 而 1.11.0 要求 AGP 8.9.1+ / compileSdk 36。Haze 源码只用到 ComponentActivity
-// （1.9.2 就有），所以整组钉回工程原版本即可，无需为玻璃升级整条构建链。
-configurations.all {
-    resolutionStrategy.force(
-        "androidx.activity:activity:1.9.2",
-        "androidx.activity:activity-ktx:1.9.2",
-        "androidx.activity:activity-compose:1.9.2",
-    )
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
+
+// LiquidDock 0.1.0 需要 activity 1.13.0，且 Backdrop 2.0.1 依赖 Kotlin 2.4 metadata，
+// 构建链已整体升级（AGP 9.3.3 / Kotlin 2.4.20 / Gradle 9.5），此处不再钉回旧版 activity。
 
 dependencies {
     // 跨平台数据层（数据模型 / 纯逻辑），为后续 iOS 端复用做准备
     implementation(project(":core"))
-    implementation(platform("androidx.compose:compose-bom:2025.11.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -94,6 +88,9 @@ dependencies {
     // ui 顶到 1.12.x 而反向要求 AGP 9.1 + compileSdk 36。2.x 是模块化新 API，
     // 等构建链整体升级后再迁移。
     implementation("dev.chrisbanes.haze:haze:1.7.1")
+
+    // 液态玻璃底栏（LiquidDock 0.1.0，本地 maven 发布，含 Kyant Backdrop/Shapes）
+    implementation("io.github.allenyelgerhash:liquid-dock:0.1.0")
 
     // 课表纯逻辑（CourseLogic）的单元测试，跑在 JVM 上，不需要真机
     testImplementation("junit:junit:4.13.2")

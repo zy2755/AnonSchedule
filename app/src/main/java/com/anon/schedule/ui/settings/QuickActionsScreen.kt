@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.anon.schedule.data.ChangeRecord
 import com.anon.schedule.data.Repo
+import com.anon.schedule.data.belongsTo
 import com.anon.schedule.ui.common.GlassCard
 import com.anon.schedule.ui.common.SectionTitle
 import java.time.Instant
@@ -93,7 +94,7 @@ fun QuickActionsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            items(st.records.filter { it.type == 0 }, key = { "a${it.id}" }) { r ->
+            items(st.records.filter { it.type == 0 && it.belongsTo(st.currentTableId) }, key = { "a${it.id}" }) { r ->
                 RecordCard(
                     title = "${LocalDate.ofEpochDay(r.fromDate).format(dateFmt)} → ${LocalDate.ofEpochDay(r.toDate).format(dateFmt)}",
                     subtitle = if (r.name.isEmpty()) "当天全部课程整体调整" else r.name,
@@ -117,7 +118,7 @@ fun QuickActionsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            items(st.records.filter { it.type == 1 }, key = { "b${it.id}" }) { r ->
+            items(st.records.filter { it.type == 1 && it.belongsTo(st.currentTableId) }, key = { "b${it.id}" }) { r ->
                 RecordCard(
                     title = "${LocalDate.ofEpochDay(r.fromDate).format(dateFmt)} · ${r.name}",
                     subtitle = "第 ${r.startNode}-${r.startNode + r.step - 1} 节 · ${r.room} · ${r.teacher}",
@@ -141,7 +142,7 @@ fun QuickActionsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            items(st.records.filter { it.type == 2 }, key = { "c${it.id}" }) { r ->
+            items(st.records.filter { it.type == 2 && it.belongsTo(st.currentTableId) }, key = { "c${it.id}" }) { r ->
                 RecordCard(
                     title = "${LocalDate.ofEpochDay(r.fromDate).format(dateFmt)} 停课",
                     subtitle = if (r.name.isEmpty()) "当天全部课程" else r.name,
@@ -163,7 +164,8 @@ fun QuickActionsScreen(onBack: () -> Unit) {
                 Repo.update { s ->
                     s.copy(records = s.records + ChangeRecord(
                         id = Repo.nextId(), type = 0,
-                        fromDate = from.toEpochDay(), toDate = to.toEpochDay()
+                        fromDate = from.toEpochDay(), toDate = to.toEpochDay(),
+                        tableId = s.currentTableId
                     ))
                 }
                 showAdjust = false
@@ -175,7 +177,7 @@ fun QuickActionsScreen(onBack: () -> Unit) {
         AddCourseDialog(
             onDismiss = { showAdd = false },
             onConfirm = { r ->
-                Repo.update { s -> s.copy(records = s.records + r) }
+                Repo.update { s -> s.copy(records = s.records + r.copy(tableId = s.currentTableId)) }
                 showAdd = false
             }
         )
@@ -185,7 +187,7 @@ fun QuickActionsScreen(onBack: () -> Unit) {
         SuspendDialog(
             onDismiss = { showSuspend = false },
             onConfirm = { r ->
-                Repo.update { s -> s.copy(records = s.records + r) }
+                Repo.update { s -> s.copy(records = s.records + r.copy(tableId = s.currentTableId)) }
                 showSuspend = false
             }
         )

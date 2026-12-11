@@ -517,7 +517,7 @@ fun ScheduleScreen(
             onDismiss = { addAt = null },
             onConfirm = { rec ->
                 addAt = null
-                Repo.update { s -> s.copy(records = s.records + rec) }
+                Repo.update { s -> s.copy(records = s.records + rec.copy(tableId = s.currentTableId)) }
             }
         )
     }
@@ -575,7 +575,8 @@ private fun quickMoveCourse(st: AppState, week: Int, item: ShownCourse, targetDa
                     id = Repo.nextId(), type = 0,
                     fromDate = from.toEpochDay(), toDate = to.toEpochDay(),
                     name = item.course.name, teacher = d.teacher, room = d.room,
-                    startNode = targetNode, step = d.step, fromNode = d.startNode
+                    startNode = targetNode, step = d.step, fromNode = d.startNode,
+                    tableId = s.currentTableId
                 )
             )
         }

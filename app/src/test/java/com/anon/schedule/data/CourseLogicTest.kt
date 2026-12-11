@@ -408,4 +408,45 @@ class CourseLogicTest {
     fun `周次超出总周数时按最后一周统计`() {
         assertEquals(16, CourseLogic.weekStats(state(), 99, table, start, 16).week)
     }
+
+    // ---------- 临时变动的课表归属 ----------
+
+    @Test
+    fun `临时加课只在自己的课表生效`() {
+        val st = state(
+            records = listOf(
+                ChangeRecord(
+                    id = 1, type = 1, fromDate = start.toEpochDay(),
+                    name = "护士", tableId = table
+                )
+            )
+        )
+        assertEquals(
+            listOf("高数", "英语", "护士"),
+            CourseLogic.dayCourses(st, start, 1, table, start, true).names()
+        )
+        // 换到别的课表：这节课不会串过去
+        assertTrue(CourseLogic.dayCourses(st, start, 1, 99L, start, true).isEmpty())
+    }
+
+    @Test
+    fun `调课与停课同样只影响自己的课表`() {
+        val tuesday = start.plusDays(1)
+        val st = state(
+            records = listOf(
+                ChangeRecord(
+                    id = 1, type = 0, fromDate = start.toEpochDay(),
+                    toDate = tuesday.toEpochDay(), name = "高数", tableId = table
+                ),
+                ChangeRecord(
+                    id = 2, type = 2, fromDate = tuesday.toEpochDay(),
+                    name = "英语", tableId = table
+                )
+            )
+        )
+        // 本表：周一少掉高数，周二原本没课、也从别处挪不过来英语（停课只影响自己的表）
+        assertEquals(listOf("英语"), CourseLogic.dayCourses(st, start, 1, table, start, true).names())
+        // 别的表完全不受影响
+        assertTrue(CourseLogic.dayCourses(st, start, 1, 99L, start, true).isEmpty())
+    }
 }

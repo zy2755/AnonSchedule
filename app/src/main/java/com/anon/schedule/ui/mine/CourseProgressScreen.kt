@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -792,8 +793,11 @@ private fun ChaoxingProgressTab(refreshTick: Int, holder: ProgressWebHolder, reg
             }
 
             // 登录时全屏；平时缩成 1dp 留在后台跑 JS；点「去学习」时全屏
+            // 非全屏时额外置为 INVISIBLE：WebView 从 tab 切回来重新挂到视图树上时，
+            // 会先按上一次的全屏尺寸绘制一帧白底（整页闪白）。不可见的 View 不绘制，白帧就没了。
+            val webVisible = needLogin || needVerify || showWeb
             AndroidView(
-                modifier = if (needLogin || needVerify || showWeb) Modifier.fillMaxSize() else Modifier.size(1.dp),
+                modifier = if (webVisible) Modifier.fillMaxSize() else Modifier.size(1.dp),
                 factory = { c ->
                     val wv = holder.webView ?: WebView(c).apply {
                         settings.javaScriptEnabled = true
@@ -896,8 +900,13 @@ private fun ChaoxingProgressTab(refreshTick: Int, holder: ProgressWebHolder, reg
                             needLogin = false
                         }
                     }
+                    // 透明底：加载完成前不露出 WebView 自带的白底
+                    wv.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    // 重新挂回视图树的瞬间就按当前状态决定可不可见，避免先画一帧
+                    wv.visibility = if (webVisible) View.VISIBLE else View.INVISIBLE
                     wv
-                }
+                },
+                update = { it.visibility = if (webVisible) View.VISIBLE else View.INVISIBLE }
             )
 
             // 登录 / 安全验证时 WebView 全屏，按钮浮在上面，处理完点一下就能继续

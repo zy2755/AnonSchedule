@@ -68,8 +68,12 @@ data class ChangeRecord(
     val room: String = "",
     val startNode: Int = 1,
     val step: Int = 1,
-    val fromNode: Int = 0    // 被调课的源节次；0 = 按课程名整体匹配（旧数据行为）
+    val fromNode: Int = 0,   // 被调课的源节次；0 = 按课程名整体匹配（旧数据行为）
+    val tableId: Long = -1L  // 归属课表；-1 = 旧数据（无该字段），加载时归到当时打开的课表
 )
+
+/** 临时变动是否属于某张课表；tableId < 0 是没有归属字段的旧数据，按当前课表处理 */
+fun ChangeRecord.belongsTo(tableId: Long): Boolean = this.tableId == tableId || this.tableId < 0L
 
 /** 待办：courseId=0 表示通用待办（不挂在某门课下），勾掉后仍保留记录 */
 @Serializable

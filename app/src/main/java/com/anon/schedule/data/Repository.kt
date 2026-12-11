@@ -41,11 +41,22 @@ object Repo {
         val decoded = runCatching {
             if (file.exists()) json.decodeFromString<AppState>(file.readText()) else AppState()
         }.getOrNull()
-        _state.value = migrateTimeTables(repairIds(decoded ?: AppState()))
+        _state.value = migrateRecords(migrateTimeTables(repairIds(decoded ?: AppState())))
         loaded = true
         ensureStartDate()
         alignCurrentWeek()
         save()
+    }
+
+    /**
+     * 旧版临时变动（调课/加课/停课）没有 tableId，会在所有课表里同时生效。
+     * 加载时把它们归到当前打开的课表；之后新建的记录都显式写 tableId。
+     */
+    private fun migrateRecords(st: AppState): AppState {
+        if (st.records.none { it.tableId < 0L }) return st
+        return st.copy(records = st.records.map {
+            if (it.tableId < 0L) it.copy(tableId = st.currentTableId) else it
+        })
     }
 
     /**
@@ -138,7 +149,7 @@ object Repo {
     fun restoreJson(text: String): Result<Unit> = runCatching {
         val decoded = json.decodeFromString(AppState.serializer(), text)
         require(decoded.tables.isNotEmpty()) { "备份文件里没有课表数据" }
-        _state.value = repairIds(decoded)
+        _state.value = migrateRecords(repairIds(decoded))
         ensureStartDate()
         alignCurrentWeek()
         save()

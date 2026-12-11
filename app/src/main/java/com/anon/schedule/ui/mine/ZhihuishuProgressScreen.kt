@@ -1,6 +1,7 @@
 package com.anon.schedule.ui.mine
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +84,52 @@ private const val ZHS_PROBE_URL =
 private const val ZHS_DESKTOP_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+// ============================ 登录态快照 ============================
+// 智慧树登录后服务端下发的会话 cookie 没有过期时间，WebView 进程被系统回收后
+// 容易丢，表现就是「昨天登的今天又要登」。这里在解析成功 / 页面正常时把 cookie
+// 按域存一份到 App 私有目录，下次加载前先写回 CookieManager；服务端已失效时
+// 依旧会被甩到登录页，不会产生副作用。只存在本机，不进备份、不上传。
+
+private const val ZHS_COOKIE_PREFS = "zhs_cookie"
+private const val ZHS_COOKIE_KEY = "snapshot"
+
+/** 登录态涉及的三个域：passport 管登录，另外两个是课程页与子应用 */
+private val ZHS_COOKIE_HOSTS = listOf(
+    "https://passport.zhihuishu.com",
+    "https://onlinestuh5.zhihuishu.com",
+    "https://onlineweb.zhihuishu.com"
+)
+
+/** 按域保存当前 cookie，每行「url|cookie」 */
+private fun saveZhsCookies(ctx: Context) {
+    val cm = CookieManager.getInstance()
+    val sb = StringBuilder()
+    ZHS_COOKIE_HOSTS.forEach { host ->
+        val c = runCatching { cm.getCookie(host) }.getOrNull()
+        if (!c.isNullOrBlank()) sb.append(host).append('|').append(c).append('\n')
+    }
+    if (sb.isEmpty()) return
+    ctx.getSharedPreferences(ZHS_COOKIE_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(ZHS_COOKIE_KEY, sb.toString()).apply()
+    runCatching { cm.flush() }
+}
+
+/** 把上次保存的 cookie 写回 CookieManager */
+private fun restoreZhsCookies(ctx: Context) {
+    val raw = ctx.getSharedPreferences(ZHS_COOKIE_PREFS, Context.MODE_PRIVATE)
+        .getString(ZHS_COOKIE_KEY, null) ?: return
+    val cm = CookieManager.getInstance()
+    raw.lineSequence().filter { it.contains('|') }.forEach { line ->
+        val host = line.substringBefore('|')
+        line.substringAfter('|')
+            .split(';')
+            .map { it.trim() }
+            .filter { it.contains('=') }
+            .forEach { cm.setCookie(host, it) }
+    }
+    runCatching { cm.flush() }
+}
 
 /**
  * 布局修复：智慧树登录/课程 SPA 在 WebView 首次布局前初始化时会拿到 0 高度，
@@ -176,15 +224,39 @@ private fun zhsParseJs(): String = """
       for (var b = 0; b < completed.length; b++) add(completed[b]);
       console.log('ZHS_PARSE completed=' + completed.length + ' total=' + all.length);
       push({ ok: true, stage: 'list', courses: all });
-    }, 3000);
-  }, 1500);
+    }, 1200);
+  }, 700);
 })();
 """
+
+/**
+ * 轮询等 qiankun 子应用把课程卡片（dl .courseName）渲染出来，出现就立刻注入解析脚本。
+ * 固定等 6 秒是早期为保险留的余量，实测通常 1~2 秒就绪；最多轮询约 9 秒，
+ * 超时也注入一次，交给脚本自己兜底。
+ */
+private fun injectWhenReady(view: WebView, tries: Int) {
+    val cur = (view.url ?: "").lowercase()
+    if (cur.contains("passport") || cur.contains("login")) return
+    if (tries == 0) {
+        view.postDelayed({ injectWhenReady(view, 1) }, 800)
+        return
+    }
+    runCatching {
+        view.evaluateJavascript(
+            "(function(){return document.querySelectorAll('dl .courseName').length;})()"
+        ) { r ->
+            val n = r.trim('"').toIntOrNull() ?: 0
+            if (n > 0 || tries >= 18) view.evaluateJavascript(zhsParseJs(), null)
+            else view.postDelayed({ injectWhenReady(view, tries + 1) }, 500)
+        }
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, registerBack: ((() -> Boolean)?) -> Unit) {
     val st by Repo.state.collectAsState()
+    val ctx = LocalContext.current
     var webView by remember { mutableStateOf(holder.webView) }
     var needLogin by remember { mutableStateOf(false) }
     var showWeb by remember { mutableStateOf(false) }
@@ -222,6 +294,8 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                 return
             }
             val arr = o.optJSONArray("courses") ?: org.json.JSONArray()
+            // 解析成功说明登录态有效，顺手存一份 cookie 快照
+            saveZhsCookies(ctx)
             val prev = Repo.state.value.zhsProgress.associateBy { it.courseId }
             val list = ArrayList<ZhsProgressCourse>()
             val now = System.currentTimeMillis()
@@ -354,14 +428,11 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                                 }
                                 else -> {
                                     needLogin = false
-                                    view.postDelayed({ view.evaluateJavascript(zhsLayoutFixJs(), null) }, 1500)
-                                    // 等 qiankun 子应用挂载完再注入解析脚本（脚本内部会切 tab，只跑一次避免互相干扰）
-                                    view.postDelayed({
-                                        val cur = (view.url ?: "").lowercase()
-                                        if (!cur.contains("passport") && !cur.contains("login")) {
-                                            view.evaluateJavascript(zhsParseJs(), null)
-                                        }
-                                    }, 6000)
+                                    // 已经进到课程页，说明登录态有效：存一份 cookie 快照
+                                    saveZhsCookies(ctx)
+                                    view.postDelayed({ view.evaluateJavascript(zhsLayoutFixJs(), null) }, 1200)
+                                    // 不等固定的 6 秒：轮询到课程卡片出现就立刻注入解析脚本
+                                    injectWhenReady(view, 0)
                                 }
                             }
                         }
@@ -369,6 +440,8 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                     webView = this
                     if (!holder.loaded) {
                         holder.loaded = true
+                        // 先把上次的登录态写回，能免登录就免
+                        restoreZhsCookies(ctx)
                         loading = true
                         status = "正在读取智慧树课程页…"
                         loadUrl(ZHS_PROBE_URL)

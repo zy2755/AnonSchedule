@@ -57,14 +57,17 @@ object CourseLogic {
         var base = tableDetails.filter { it.day == day }
         val shown = ArrayList<ShownCourse>()
 
+        // 临时变动按课表隔离；tableId < 0 是没有归属字段的旧数据（启动时会迁移到当时打开的课表）
+        val records = st.records.filter { it.belongsTo(tableId) }
+
         // 调课：fromDate 当天的课整体挪走 → 从当天移除，并在 toDate 当天出现
-        val movedOut = st.records.filter { it.type == 0 && it.fromDate == date.toEpochDay() }
-        val movedIn = st.records.filter { it.type == 0 && it.toDate == date.toEpochDay() }
+        val movedOut = records.filter { it.type == 0 && it.fromDate == date.toEpochDay() }
+        val movedIn = records.filter { it.type == 0 && it.toDate == date.toEpochDay() }
         // 停课
-        val suspended = st.records.filter { it.type == 2 && it.fromDate == date.toEpochDay() }
+        val suspended = records.filter { it.type == 2 && it.fromDate == date.toEpochDay() }
         // 临时加课：支持跨多天（endDate）与单双周过滤，旧数据（endDate=0, parity=0）行为不变
         val today = date.toEpochDay()
-        val added = st.records.filter { r ->
+        val added = records.filter { r ->
             r.type == 1 && today >= r.fromDate &&
                     today <= (if (r.endDate > 0L) r.endDate else r.fromDate) &&
                     parityMatches(r.parity, week)

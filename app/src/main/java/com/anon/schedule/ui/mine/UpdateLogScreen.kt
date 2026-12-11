@@ -35,6 +35,49 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.10.2",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-11",
+                items = listOf(
+                    "修复：临时变动（调课 / 临时加课 / 停课）不再跨课表生效——加在 A 表的课不会串到 B 表；旧记录会归到升级时打开的那张课表，落错表删掉重加一次即可",
+                    "修复：网课进度页在「学习通 / 智慧树」之间切换时的白屏闪帧",
+                    "优化：智慧树同步从约 12 秒缩短到 3 秒左右，不再固定等页面加载",
+                    "新增：智慧树登录态快照，App 被系统回收后重新打开一般不用再登录",
+                    "修复：App 图标缩进自适应图标安全区，圆形图标样式下四边不再被裁掉",
+                    "版本：升级到 1.10.2"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
+        version = "1.10.1",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-10",
+                items = listOf(
+                    "学习通「本学期」改为按当前课表过滤：课表里没有的课程自动隐藏，切「全部」仍然能看到",
+                    "版本：升级到 1.10.1"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
+        version = "1.10.0",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-10",
+                items = listOf(
+                    "新增「网课进度」页（我的 →「网课进度」）：学习通、智慧树两个平台，只读统计任务点完成度",
+                    "学习通：复用已登录状态，汇总每门课的任务点完成数，课表里有的课优先同步",
+                    "智慧树：读取「我的学堂」页面上的「我的进度」，支持手动隐藏课程",
+                    "设置页移除「液态玻璃」开关",
+                    "版本：升级到 1.10.0"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.9.4",
         days = listOf(
             UpdateDay(

@@ -35,6 +35,18 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.10.3",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-11",
+                items = listOf(
+                    "新增：底栏换成液态玻璃样式，选中项变成跟着点击滑动的玻璃胶囊，页面内容会透进玻璃里",
+                    "版本：升级到 1.10.3"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.10.2",
         days = listOf(
             UpdateDay(
@@ -45,7 +57,6 @@ private val updateEntries = listOf(
                     "优化：智慧树同步从约 12 秒缩短到 3 秒左右，不再固定等页面加载",
                     "新增：智慧树登录态快照，App 被系统回收后重新打开一般不用再登录",
                     "修复：App 图标缩进自适应图标安全区，圆形图标样式下四边不再被裁掉",
-                    "新增：底栏换成液态玻璃样式，选中项变成跟着点击滑动的玻璃胶囊，页面内容会透进玻璃里",
                     "版本：升级到 1.10.2"
                 )
             )

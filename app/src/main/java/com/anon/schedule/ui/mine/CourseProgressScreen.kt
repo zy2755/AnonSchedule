@@ -2,6 +2,7 @@ package com.anon.schedule.ui.mine
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -89,6 +90,20 @@ import org.json.JSONObject
 // 只读统计：不进入课程、不播放、不提交任何东西。
 
 private const val CXP_TAG = "CxProgress"
+
+/**
+ * 网课相关网页（学习通 / 智慧树）都是浅色设计，系统深色模式下 WebView 会做
+ * 算法反色：背景变黑但文字、输入框没跟着反，登录页变成黑底黑字看不清。
+ * 这里关掉自动反色，让网页按原样渲染（和正方教务的处理一致）。
+ */
+internal fun WebSettings.disableAutoDark() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        isAlgorithmicDarkeningAllowed = false
+    } else {
+        @Suppress("DEPRECATION")
+        forceDark = WebSettings.FORCE_DARK_OFF
+    }
+}
 
 /** 登录页：和「我的作业 / 考试」共用同一个 WebView CookieStore */
 private const val CXP_LOGIN_URL =
@@ -797,11 +812,16 @@ private fun ChaoxingProgressTab(refreshTick: Int, holder: ProgressWebHolder, reg
             // 会先按上一次的全屏尺寸绘制一帧白底（整页闪白）。不可见的 View 不绘制，白帧就没了。
             val webVisible = needLogin || needVerify || showWeb
             AndroidView(
-                modifier = if (webVisible) Modifier.fillMaxSize() else Modifier.size(1.dp),
+                // 白底衬：网页自身不画背景时，深色 App 背景会把深色文字吞掉
+                modifier = if (webVisible) Modifier.fillMaxSize().background(Color.White)
+                else Modifier.size(1.dp),
                 factory = { c ->
-                    val wv = holder.webView ?: WebView(c).apply {
+                    val wv = holder.webView ?: WebView(lightUiModeContext(c)).apply {
+                        // 页面 body 是透明的，深色 App 背景会让深色文字看不见：铺一层白底
+                        setBackgroundColor(android.graphics.Color.WHITE)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.disableAutoDark()
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         settings.userAgentString = settings.userAgentString.replace("; wv", "") + "; chaoxing"
                         CookieManager.getInstance().setAcceptCookie(true)
@@ -821,6 +841,16 @@ private fun ChaoxingProgressTab(refreshTick: Int, holder: ProgressWebHolder, reg
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView, url: String) {
                                 Log.i(CXP_TAG, "page: $url")
+                                // 页面加载完会被 AwContents 把背景重置成透明（深色模式下透出黑），再刷一次白底
+                                view.setBackgroundColor(android.graphics.Color.WHITE)
+                                // 页面没写背景色（body 透明），深色 App 背景会透上来把深色文字吞掉：
+                                // 强制给根节点铺白底，保证登录页/课程页可读
+                                view.evaluateJavascript(
+                                    "(function(){try{" +
+                                        "document.documentElement.style.setProperty('background-color','#ffffff','important');" +
+                                        "if(document.body)document.body.style.setProperty('background-color','#ffffff','important');" +
+                                        "return 1;}catch(e){return 0;}})()", null
+                                )
                                 val u = url.lowercase()
                                 // mooc1 网页端首次访问会被甩到 space/index：把 burl（mooc.jsp SSO 入口）
                                 // 拿到顶层加载，让会话 Cookie 以第一方写入，完成后再回课程页

@@ -23,6 +23,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1189,12 +1191,17 @@ fun ChaoxingScreen(onBack: () -> Unit) {
 
             // WebView：登录时全屏；抓取时缩成 1dp 留在后台执行 JS；点卡片时全屏
             AndroidView(
-                modifier = if (needLogin || showWeb) Modifier.fillMaxSize() else Modifier.size(1.dp),
+                // 白底衬：网页自身不画背景时，深色 App 背景会把深色文字吞掉
+                modifier = if (needLogin || showWeb) Modifier.fillMaxSize().background(Color.White)
+                else Modifier.size(1.dp),
                 factory = { ctx ->
-                    WebView(ctx).apply {
+                    WebView(lightUiModeContext(ctx)).apply {
+                        // 页面 body 是透明的，深色 App 背景会让深色文字看不见：铺一层白底
+                        setBackgroundColor(android.graphics.Color.WHITE)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = true
+                        settings.disableAutoDark()
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         // 去掉 WebView 标记并补上学习通 UA 尾巴，尽量贴近 App 内 H5 的渲染路径
                         settings.userAgentString = settings.userAgentString.replace("; wv", "") + "; chaoxing"

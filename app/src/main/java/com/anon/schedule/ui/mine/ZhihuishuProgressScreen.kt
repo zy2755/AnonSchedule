@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -390,11 +391,15 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
         // WebView 始终保持全屏尺寸垫在底下：智慧树的 SPA 会按初始化时的视口算布局，
         // 缩成 1dp 再放大整页高度会塌成 0（登录页白屏）。平时用不透明列表盖住它。
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            // 白底衬：网页自身不画背景时，深色 App 背景会把深色文字吞掉
+            modifier = Modifier.fillMaxSize().background(Color.White),
             factory = { c ->
-                val wv = holder.webView ?: WebView(c).apply {
+                val wv = holder.webView ?: WebView(lightUiModeContext(c)).apply {
+                    // 页面 body 是透明的，深色 App 背景会让深色文字看不见：铺一层白底
+                    setBackgroundColor(android.graphics.Color.WHITE)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.disableAutoDark()
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     settings.userAgentString = ZHS_DESKTOP_UA
                     settings.useWideViewPort = true

@@ -2,6 +2,9 @@ package com.anon.schedule.ui.mine
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.WebSettings
@@ -35,6 +38,21 @@ internal const val ZF_ACADEMIC_URL =
 
 /** UA 后缀：两边都带同一个，避免会话被正方当成不同客户端 */
 private const val ZF_UA_SUFFIX = " CourseTableApp"
+
+/**
+ * 造一个「系统处于浅色模式」的 Context 给 WebView 用。
+ *
+ * 学习通 / 智慧树的网页会跟随 prefers-color-scheme 渲染深色样式，但它们的深色版
+ * 只做了一半：背景反成黑的、文字还是深色，夜间模式下登录页几乎看不清。
+ * WebView 的 prefers-color-scheme 跟随创建它的 Context 的 uiMode，
+ * 这里把 uiMode 固定成 NIGHT_NO，页面就按浅色渲染；App 自身仍然是深色主题。
+ */
+internal fun lightUiModeContext(base: Context): Context {
+    val cfg = Configuration(base.resources.configuration)
+    cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+        Configuration.UI_MODE_NIGHT_NO
+    return base.createConfigurationContext(cfg)
+}
 
 /** 给教务用的 WebView 套上统一设置（成绩页与学业页共用） */
 @SuppressLint("SetJavaScriptEnabled")

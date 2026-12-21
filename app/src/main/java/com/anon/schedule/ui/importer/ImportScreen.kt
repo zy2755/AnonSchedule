@@ -326,16 +326,22 @@ fun ImportIcsScreen(onBack: () -> Unit, sourceUri: String? = null) {
             pending = emptyList()
             failed = true
             status = "这个文件读不出来，换一个试试？"
+        } else if (!IcsImport.looksLikeCalendar(text)) {
+            // 选择器为了兼容各家文件管理器放开了全部类型，选到图片、视频这类文件时先按内容拦下来
+            pending = emptyList()
+            failed = true
+            status = "这个文件不是日历文件（.ics），换一个试试？"
         } else {
-            // 本 App 导出的 ics 带 X-ANON-START / X-ANON-MAX-WEEK：当前课表没填开学日期时自动补上
+            // 本 App 导出的 ics 带 X-ANON-START / X-ANON-MAX-WEEK：直接采用文件里的开学日期和总周数。
+            // 不能只在「未设置开学日期」时采用——新装默认就会填上开学日期，导致文件里的学期信息被忽略
             val meta = IcsImport.extractSemesterMeta(text)
             val metaStart = meta.startDate
             var metaHint = ""
-            if (metaStart != null && Repo.startDate(Repo.state.value) == null) {
+            if (metaStart != null) {
                 Repo.updateSettings { s ->
                     s.copy(startDate = metaStart.toEpochDay(), maxWeek = meta.maxWeek ?: s.maxWeek)
                 }
-                metaHint = "；已按文件自动填好开学日期和总周数"
+                metaHint = "；已按文件设置好开学日期和总周数"
             }
             IcsImport.parse(text, Repo.state.value).fold(
                 onSuccess = { list ->
@@ -398,7 +404,7 @@ fun ImportIcsScreen(onBack: () -> Unit, sourceUri: String? = null) {
                     modifier = Modifier.padding(top = 6.dp)
                 )
                 Text(
-                    "需要先在「课表设置」里填好开学日期，周次才对得上",
+                    "本 App 导出的文件会自动带上开学日期和总周数；其他来源的文件需要先在「课表设置」里填好开学日期",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)

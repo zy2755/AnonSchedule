@@ -38,14 +38,29 @@ object Repo {
         file = File(context.filesDir, "data.json")
         // 同步读完再返回：调用方在 setContent 之前就能拿到持久化的主题/背景，
         // 首帧直接渲染正确主题，不会先闪一下"默认浅色主题再切深色"；文件只有几十 KB，这点开销可忽略
+        val hasData = file.exists()
         val decoded = runCatching {
-            if (file.exists()) json.decodeFromString<AppState>(file.readText()) else AppState()
+            if (hasData) json.decodeFromString<AppState>(file.readText()) else AppState()
         }.getOrNull()
-        _state.value = migrateRecords(migrateTimeTables(repairIds(decoded ?: AppState())))
+        var st = migrateRecords(migrateTimeTables(repairIds(decoded ?: AppState())))
+        // 首次安装（还没有 data.json）时按当前半年给一个默认开学日期；之后一律以本地保存的用户设置为准
+        if (!hasData && st.settings.startDate == null) {
+            st = st.copy(settings = st.settings.copy(startDate = defaultStartDate(LocalDate.now()).toEpochDay()))
+        }
+        _state.value = st
         loaded = true
         ensureStartDate()
         alignCurrentWeek()
         save()
+    }
+
+    /**
+     * 新装默认开学日期：上半年（1-6 月）用 3 月 1 日、下半年（7-12 月）用 9 月 1 日，
+     * 和设置页手动选日期一样对齐到所在周的周一（课表的「周一」列始终是真实周一）。
+     */
+    private fun defaultStartDate(today: LocalDate): LocalDate {
+        val anchor = LocalDate.of(today.year, if (today.monthValue <= 6) 3 else 9, 1)
+        return anchor.with(java.time.DayOfWeek.MONDAY)
     }
 
     /**

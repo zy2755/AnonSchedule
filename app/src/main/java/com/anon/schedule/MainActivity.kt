@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -411,6 +412,9 @@ fun AppRoot(
 
     var tab by rememberSaveable { mutableIntStateOf(1) }
     val subStack = remember { mutableStateListOf<SubPage>() }
+    // 设置页的滚动位置提到这里保存：进出二级页面时 SettingsScreen 会离开组合，
+    // 页内的 rememberScrollState 会随之丢失导致返回后跳回顶部
+    val settingsScrollState = rememberScrollState()
     fun push(p: SubPage) { subStack.add(p) }
     fun pop() { if (subStack.isNotEmpty()) subStack.removeAt(subStack.lastIndex) }
     val sub = subStack.lastOrNull()
@@ -586,7 +590,8 @@ fun AppRoot(
                     if (sub != null) when (val s: SubPage = sub) {
                         SubPage.Settings -> SettingsScreen(
                             onBack = { pop() },
-                            onOpenSub = { push(it) }
+                            onOpenSub = { push(it) },
+                            scrollState = settingsScrollState
                         )
                         SubPage.CourseList -> CourseListScreen(
                             onBack = { pop() },

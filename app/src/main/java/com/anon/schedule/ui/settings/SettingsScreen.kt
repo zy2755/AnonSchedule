@@ -5,6 +5,7 @@ import android.app.Application
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,11 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -100,7 +99,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit, scrollState: ScrollState) {
     val st by Repo.state.collectAsState()
     val context = LocalContext.current
     val settings = st.tableSettings()
@@ -219,7 +218,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
         ) {
             GroupLabel("通用")
             GroupCard {
@@ -294,13 +293,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit) {
                     tileColor = TileRed,
                     title = "快捷操作",
                     subtitle = "调课、临时加课、停课",
-                    onClick = { onOpenSub(SubPage.Quick) }
-                )
-                GroupRow(
-                    icon = Icons.Default.AccessTime,
-                    tileColor = TileBlue,
-                    title = "调课操作",
-                    subtitle = "将指定日期的课程调到另一日期",
                     onClick = { onOpenSub(SubPage.Quick) }
                 )
                 GroupRow(

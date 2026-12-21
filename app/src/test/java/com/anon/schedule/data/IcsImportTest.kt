@@ -68,6 +68,19 @@ class IcsImportTest {
     }
 
     @Test
+    fun `导入时以文件里的开学日期为准 不被新设备默认日期带偏`() {
+        val ics = IcsExport.build(state(weekly()), table, LocalDateTime.of(2026, 9, 7, 10, 0))!!
+        // 新设备默认开学日期是 2026-08-31 或其它日期，周次仍应按文件里的 2026-09-07 算
+        val fresh = state(weekly()).let {
+            it.copy(settings = it.settings.copy(startDate = LocalDate.of(2026, 12, 21).toEpochDay(), maxWeek = 20))
+        }
+        val p = IcsImport.parse(ics, fresh, table).getOrThrow().single()
+
+        assertEquals(1, p.startWeek)
+        assertEquals(4, p.endWeek)
+    }
+
+    @Test
     fun `单周课导出后仍还原成单周`() {
         val st = state(weekly().copy(type = 1, endWeek = 7))
         val ics = IcsExport.build(st, table, LocalDateTime.of(2026, 9, 7, 10, 0))!!
@@ -113,6 +126,14 @@ class IcsImportTest {
         val result = IcsImport.parse("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", st, table)
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("开学日期"))
+    }
+
+    @Test
+    fun `非日历文件判定 二进制里碰巧含日历头字面量不算`() {
+        assertTrue(IcsImport.looksLikeCalendar("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"))
+        assertTrue(IcsImport.looksLikeCalendar("\uFEFFBEGIN:VCALENDAR\nEND:VCALENDAR"))
+        // APK/DEX 里也会存着 BEGIN:VCALENDAR 这个字符串常量，但它和二进制字节连在一起，不是独立一行
+        assertTrue(!IcsImport.looksLikeCalendar("PK\u0003\u0004\u000fBEGIN:VCALENDAR\u0000\u0000\u0001\u0000"))
     }
 
     @Test

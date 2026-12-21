@@ -35,6 +35,22 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.11.0",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-21",
+                items = listOf(
+                    "修复：从设置页进入「快捷操作」等二级页面后返回，设置页会留在原来的滚动位置，不再跳回顶部",
+                    "设置页移除重复的「调课操作」入口，调课统一在「快捷操作」里进行",
+                    "新增：首次安装默认开学日期——上半年（1-6 月）定在 3 月 1 日、下半年（7-12 月）定在 9 月 1 日所在周的周一，之后以用户修改为准",
+                    "修复：新设备导入本 App 导出的 .ics 时始终采用文件里的开学日期和总周数，不再把整学期课程挤到同一周",
+                    "优化：导入 .ics 时选到非日历文件会直接提示，不再显示看不懂的解析错误",
+                    "版本：升级到 1.11.0"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.10.4",
         days = listOf(
             UpdateDay(

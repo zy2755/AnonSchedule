@@ -37,6 +37,15 @@ object IcsImport {
     /** ics 文件里带的学期信息（只有本 App 导出的文件才有） */
     data class SemesterMeta(val startDate: LocalDate?, val maxWeek: Int?)
 
+    /**
+     * 粗判是不是日历文本：必须有一整行是 BEGIN:VCALENDAR。
+     * 不能用「全文包含」—— APK/DEX 这类二进制文件里也可能碰巧存着这串字面量。
+     */
+    fun looksLikeCalendar(text: String): Boolean =
+        text.trimStart('\uFEFF').lineSequence().any {
+            it.trim().equals("BEGIN:VCALENDAR", ignoreCase = true)
+        }
+
     /** 读 X-ANON-START / X-ANON-MAX-WEEK；没有对应行就是 null */
     fun extractSemesterMeta(text: String): SemesterMeta {
         var start: LocalDate? = null
@@ -61,9 +70,12 @@ object IcsImport {
      */
     fun parse(text: String, st: AppState, tableId: Long = st.currentTableId): Result<List<Parsed>> = runCatching {
         val settings = st.tableSettings(tableId)
-        val start = settings.startDate?.let { LocalDate.ofEpochDay(it) }
+        // 本 App 导出的 ics 自带 X-ANON-START / X-ANON-MAX-WEEK，优先按文件里的学期排周次；
+        // 否则新设备上的默认/旧开学日期会把整学期事件错算到同一周
+        val meta = extractSemesterMeta(text)
+        val start = (meta.startDate ?: settings.startDate?.let { LocalDate.ofEpochDay(it) })
             ?: error("先在「课表设置」里填好开学日期，才能把日历事件排到周次")
-        val maxWeek = settings.maxWeek.coerceAtLeast(1)
+        val maxWeek = (meta.maxWeek ?: settings.maxWeek).coerceAtLeast(1)
         val slots = st.slots.mapNotNull { slot ->
             val from = parseClock(slot.start) ?: return@mapNotNull null
             val to = parseClock(slot.end) ?: from.plusMinutes(45)

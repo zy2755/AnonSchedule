@@ -35,6 +35,20 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.11.1",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-22",
+                items = listOf(
+                    "修复：学习通任务页漏抓考试的问题——考试改为从桌面端「考试列表」读取并自动翻页，没有作业的课程（如《论语》精读）和未交考试也能抓到了",
+                    "优化：学习通考试列表只展示当前学期和近期考试，过滤往期历史考试；未完成的考试排在最前",
+                    "兼容：老版本已同步的考试待办会按 examId 合并，不会因为换了链接重复添加",
+                    "版本：升级到 1.11.1"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.11.0",
         days = listOf(
             UpdateDay(

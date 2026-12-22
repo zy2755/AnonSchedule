@@ -139,4 +139,29 @@ class ChaoxingTodoSyncTest {
         assertEquals(1, twice.size)
         assertEquals(once.first().id, twice.first().id)
     }
+
+    @Test
+    fun `老版本带 examId 链接的考试待办换成新链接后不会重复`() {
+        val old = CourseTodo(
+            id = 88L,
+            courseId = 0L,
+            text = "《论语》精读",
+            createdAt = 1L,
+            source = "cx_exam",
+            sourceKey = "exam|https://mooc1-api.chaoxing.com/mooc-ans/exam/test?examId=10955163&type=exam"
+        )
+        val remote = ChaoxingTodoSync.Remote(
+            title = "《论语》精读",
+            course = "论语精读",
+            type = "exam",
+            url = "https://mooc1.chaoxing.com/exam-ans/mycourse/transfer?examId=10955163",
+            remain = "剩余85小时",
+            finished = false,
+            key = "10955163"
+        )
+        val out = merge(todos = listOf(old), items = listOf(remote))
+        assertEquals(1, out.size)
+        assertEquals(88L, out.first().id)
+        assertEquals("exam|10955163", out.first().sourceKey)
+    }
 }

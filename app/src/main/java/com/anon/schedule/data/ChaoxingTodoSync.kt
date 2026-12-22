@@ -63,7 +63,7 @@ object ChaoxingTodoSync {
         var list = todos
         for (item in items) {
             val key = keyOf(item)
-            val existing = list.firstOrNull { it.sourceKey == key }
+            val existing = list.firstOrNull { it.sourceKey == key } ?: legacyExamMatch(list, item)
             if (existing == null) {
                 if (item.finished) continue
                 val due = dueOfEnd(item.endTime) ?: dueOf(item.remain, now)
@@ -89,11 +89,25 @@ object ChaoxingTodoSync {
                 val patched = existing.copy(
                     done = existing.done || item.finished,
                     dueDate = if (existing.done || due == null) existing.dueDate else due.first,
-                    dueMinute = if (existing.done || due == null) existing.dueMinute else due.second
+                    dueMinute = if (existing.done || due == null) existing.dueMinute else due.second,
+                    sourceKey = key
                 )
                 if (patched != existing) list = list.map { if (it.id == existing.id) patched else it }
             }
         }
         return list
+    }
+
+    /**
+     * 老版本考试的 sourceKey 是 `exam|<手机端链接>`；现在考试改成桌面端列表并带 examId，
+     * 按链接去重会匹配不上，这里兼容旧记录（链接里含 examId）并顺手迁移到新 key。
+     */
+    private fun legacyExamMatch(list: List<CourseTodo>, item: Remote): CourseTodo? {
+        if (item.type != "exam" || item.key.isBlank()) return null
+        val id = Regex.escape(item.key.trim())
+        val pattern = Regex("(?:examId|examid)(?:=|%3D)$id(?:&|%26|\$)")
+        return list.firstOrNull {
+            it.source == "cx_exam" && pattern.containsMatchIn(it.sourceKey)
+        }
     }
 }

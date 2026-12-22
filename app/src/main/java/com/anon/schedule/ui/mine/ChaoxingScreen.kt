@@ -74,12 +74,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import com.anon.schedule.data.ChaoxingTodoSync
 import com.anon.schedule.data.Repo
+import com.anon.schedule.data.tableSettings
 import com.anon.schedule.notify.TodoReminder
 import com.anon.schedule.ui.common.GlassCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -92,8 +95,10 @@ import java.io.File
 //   1. WebView 内登录学习通，Cookie 落在本应用自己的 WebView CookieStore 里；
 //   2. 顶层加载 https://mooc1-api.chaoxing.com/work/stu-work?userId={uid} —— 跨课程作业聚合页；
 //   3. 页面同源执行 JS：解析 li[data] 得到作业，并从 data 里抽出 courseId/clazzId；
-//   4. 再对这些课程并行 fetch /mooc-ans/exam/phone/task-list 得到各课考试；
-//   5. 结果经 JS Bridge 回传，Compose 用原生卡片渲染。
+//   4. 再对这些课程并行 fetch /mooc-ans/exam/phone/task-list 作为考试兜底；
+//   5. 切到 mooc1.chaoxing.com 的桌面端「考试列表」页，POST 翻页抓取完整考试，
+//      按当前学期/近期过滤后替换兜底列表（手机端接口会漏掉没有作业的课程）；
+//   6. 结果经 JS Bridge 回传，Compose 用原生卡片渲染。
 //
 // 注意：接口返回的是服务端渲染好的 HTML，「剩余X小时Y分钟」是抓取那一刻的静态文案，
 // 不会自己走秒；点了刷新才会更新。
@@ -104,6 +109,19 @@ private const val CX_LOGIN_URL =
 
 /** 跨课程作业聚合页（userId 由 Cookie 里的 _uid 提供） */
 private const val CX_WORK_URL = "https://mooc1-api.chaoxing.com/work/stu-work"
+
+/** 桌面端「考试列表」页：服务端渲染的 HTML，筛选和翻页都靠 POST 表单 */
+private const val CX_EXAM_LIST_URL =
+    "https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examlist?edition=0&nohead=0&fid="
+
+/** 考试列表每页条数（页面脚本里写死 12） */
+private const val CX_EXAM_PAGE_SIZE = 12
+
+/** 最多翻 20 页（240 条），防止异常分页死循环 */
+private const val CX_EXAM_MAX_PAGES = 20
+
+/** 「近期考试」窗口：前后各 60 天，避免开学日期没设置时把考试全过滤掉 */
+private const val CX_RECENT_WINDOW_DAYS = 60L
 
 /**
  * 页面内抓取脚本。
@@ -116,7 +134,7 @@ private const val CX_FETCH_JS = """
   function txt(el) { return el ? (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
   var lis = document.querySelectorAll('li[data]');
   if (!lis.length) { push({ok:false, needLogin:true}); return; }
-  var works = [], courses = {}, order = [];
+  var works = [], workCourses = {}, workOrder = [];
   for (var i = 0; i < lis.length; i++) {
     var li = lis[i], d = li.getAttribute('data') || '';
     if (d.indexOf('type=work') < 0) continue;
@@ -133,46 +151,13 @@ private const val CX_FETCH_JS = """
     var m1 = /courseId=(\d+)/.exec(d), m2 = /clazzId=(\d+)/.exec(d);
     if (m1 && m2) {
       var k = m1[1] + '_' + m2[1];
-      if (!courses[k]) { courses[k] = {cid: m1[1], cls: m2[1], name: course}; order.push(k); }
+      if (!workCourses[k]) { workCourses[k] = {cid: m1[1], cls: m2[1], name: course}; workOrder.push(k); }
     }
   }
-  if (!order.length) {
-    loadCourses(function (cs) { push({ok: true, works: works, exams: [], courses: cs}); });
-    return;
-  }
-  var tasks = order.map(function (k) {
-    var c = courses[k];
-    var u = location.origin + '/mooc-ans/exam/phone/task-list?courseId=' + c.cid +
-            '&classId=' + c.cls + '&cpi=0';
-    return fetch(u, {credentials: 'include'}).then(function (r) { return r.text(); }).then(function (h) {
-      var doc = new DOMParser().parseFromString(h, 'text/html');
-      var out = [], es = doc.querySelectorAll('li[data]');
-      for (var i = 0; i < es.length; i++) {
-        var li = es[i], d = li.getAttribute('data') || '';
-        if (d.indexOf('type=exam') < 0) continue;
-        var p = li.querySelector('p'), ss = li.querySelectorAll('span');
-        var state = '', remain = '';
-        for (var j = 0; j < ss.length; j++) {
-          var t = txt(ss[j]);
-          if (!t) continue;
-          if (t.indexOf('剩余') === 0) remain = t;
-          else if (!state) state = t;
-        }
-        out.push({title: txt(p), status: state, course: c.name, remain: remain, url: d, type: 'exam'});
-      }
-      return out;
-    }).catch(function () { return []; });
-  });
-  Promise.all(tasks).then(function (groups) {
-    var exams = [];
-    for (var i = 0; i < groups.length; i++) exams = exams.concat(groups[i]);
-    loadCourses(function (cs) {
-      push({ok: true, works: works, exams: exams, courses: cs});
-    });
-  });
   /**
-   * 全量课程表（含没有作业的课）：「AI实践」是按课程维度查的，
-   * 只靠作业链接反推会漏掉没布置作业的课程。
+   * 全量课程表（含没有作业的课）：
+   * - 考试是按课程维度查的，只靠作业链接反推会漏掉没布置作业的课的考试；
+   * - 「AI实践」同样需要按课程维度查。
    */
   function loadCourses(cb) {
     fetch('/mycourse/backclazzdata?view=json&rss=1', {credentials: 'include'})
@@ -194,6 +179,53 @@ private const val CX_FETCH_JS = """
       })
       .catch(function () { cb([]); });
   }
+  loadCourses(function (cs) {
+    var byKey = {}, all = [];
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      var k = c.cid + '_' + c.cls;
+      if (!byKey[k]) { byKey[k] = c; all.push(c); }
+    }
+    // 兜底：作业里出现、但全量课程表里没有的课也查一遍
+    for (var i = 0; i < workOrder.length; i++) {
+      var wk = workOrder[i], wc = workCourses[wk];
+      if (!byKey[wk]) { byKey[wk] = wc; all.push(wc); }
+      else if (!byKey[wk].name && wc.name) byKey[wk].name = wc.name;
+    }
+    var exams = [];
+    function fetchExams(c) {
+      var u = location.origin + '/mooc-ans/exam/phone/task-list?courseId=' + c.cid +
+              '&classId=' + c.cls + '&cpi=' + (c.cpi || 0);
+      return fetch(u, {credentials: 'include'}).then(function (r) { return r.text(); }).then(function (h) {
+        var doc = new DOMParser().parseFromString(h, 'text/html');
+        var out = [], es = doc.querySelectorAll('li[data]');
+        for (var i = 0; i < es.length; i++) {
+          var li = es[i], d = li.getAttribute('data') || '';
+          if (d.indexOf('type=exam') < 0) continue;
+          var p = li.querySelector('p'), ss = li.querySelectorAll('span');
+          var state = '', remain = '';
+          for (var j = 0; j < ss.length; j++) {
+            var t = txt(ss[j]);
+            if (!t) continue;
+            if (t.indexOf('剩余') === 0) remain = t;
+            else if (!state) state = t;
+          }
+          out.push({title: txt(p), status: state, course: c.name, remain: remain, url: d, type: 'exam'});
+        }
+        return out;
+      }).catch(function () { return []; });
+    }
+    // 每批 6 门课并发，避免几十个请求同时打过去
+    function run(start) {
+      if (start >= all.length) return Promise.resolve();
+      return Promise.all(all.slice(start, start + 6).map(function (c) {
+        return fetchExams(c).then(function (arr) { exams = exams.concat(arr); });
+      })).then(function () { return run(start + 6); });
+    }
+    run(0).then(function () {
+      push({ok: true, works: works, exams: exams, courses: all});
+    });
+  });
 })();
 """
 
@@ -256,6 +288,115 @@ private fun activeFetchJs(courses: List<CxCourse>): String {
     });
   }
   run(0).then(function () { push({ok: true, actives: out}); });
+})();
+"""
+}
+
+/**
+ * 在桌面端考试列表页（mooc1.chaoxing.com 同源）里 POST 翻页抓全部考试：
+ * - 每页 12 条，start 按 0/12/24... 递增，直到返回不足一页；
+ * - 只保留「当前学期」或「近期（前后 60 天）」的考试，过滤往期历史；
+ * - 课程名用前面抓到的全量课程表按 courseId+classId 反查（列表页没有课程名列）；
+ * - 每条带 examId、结束时间戳和打开考试页的完整链接。
+ */
+private fun examListFetchJs(
+    courses: List<CxCourse>,
+    semesterStart: Long,
+    semesterEnd: Long,
+    recentStart: Long,
+    recentEnd: Long
+): String {
+    val arr = JSONArray()
+    courses.forEach {
+        arr.put(
+            JSONObject()
+                .put("cid", it.cid)
+                .put("cls", it.cls)
+                .put("name", it.name)
+        )
+    }
+    return """
+(function () {
+  var courses = $arr;
+  var semStart = $semesterStart, semEnd = $semesterEnd;
+  var recentStart = $recentStart, recentEnd = $recentEnd;
+  function push(o) { try { window.cx_obj.push(JSON.stringify(o)); } catch (e) {} }
+  function txt(el) { return el ? (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
+  function parseTime(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/.exec((s || '').trim());
+    if (!m) return 0;
+    return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0).getTime();
+  }
+  var byKey = {}, byCid = {};
+  for (var i = 0; i < courses.length; i++) {
+    var c = courses[i];
+    byKey[c.cid + '_' + c.cls] = c.name || '';
+    if (!byCid[c.cid]) byCid[c.cid] = c.name || '';
+  }
+  var out = [], seen = {};
+  var listUrl = '/exam-ans/exam/test/examcode/examlist?edition=0&nohead=0&fid=';
+  function loadPage(start) {
+    var body = 'start=' + start + '&nohead=0&fid=&status=-1&clientexam=-1&sw=';
+    return fetch(listUrl, {
+      method: 'POST', credentials: 'include',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'},
+      body: body
+    }).then(function (r) { return r.text(); }).then(function (h) {
+      var doc = new DOMParser().parseFromString(h, 'text/html');
+      var rows = doc.querySelectorAll('tr.dataTr');
+      for (var i = 0; i < rows.length; i++) {
+        var tds = rows[i].querySelectorAll('td');
+        if (tds.length < 10) continue;
+        var title = txt(tds[1]);
+        if (!title) continue;
+        var timeText = txt(tds[2]);
+        var tm = /(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\s*至\s*(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})/.exec(timeText);
+        var endTime = tm ? parseTime(tm[2]) : 0;
+        // 只保留当前学期或近期考试，过滤往期历史（时间解析失败时保留，避免误丢）
+        var inSemester = semStart > 0 && semEnd >= semStart && endTime >= semStart && endTime <= semEnd;
+        var inRecent = endTime >= recentStart && endTime <= recentEnd;
+        if (endTime && !inSemester && !inRecent) continue;
+        var a = rows[i].querySelector('a[onclick]') || rows[i].querySelector('a');
+        var onclick = a ? (a.getAttribute('onclick') || '') : '';
+        var gm = /go\(\s*['"]([^'"]+)['"]/.exec(onclick);
+        if (!gm) continue;
+        var link = gm[1].replace(/&amp;/g, '&');
+        var decoded = link;
+        try { decoded = decodeURIComponent(link); } catch (e) {}
+        var idm = /examId(?:=|%3D)(\d+)/.exec(link) || /examId=(\d+)/.exec(decoded);
+        var examId = idm ? idm[1] : '';
+        if (!examId || seen[examId]) continue;
+        seen[examId] = true;
+        var cm = /moocId=(\d+)/i.exec(link) || /courseId=(\d+)/.exec(link) || /courseId=(\d+)/.exec(decoded);
+        var clm = /clazzid=(\d+)/i.exec(link) || /classId=(\d+)/i.exec(link) || /classId=(\d+)/i.exec(decoded);
+        var cid = cm ? cm[1] : '', cls = clm ? clm[1] : '';
+        var course = byKey[cid + '_' + cls] || byCid[cid] || '';
+        var examState = txt(tds[5]);
+        var answerState = txt(tds[6]);
+        var state = answerState || examState;
+        // 已结束又没交的别再显示成「未交」，让 isFinished() 归到底部
+        if (examState === '已结束' && answerState === '未交') state = '已结束';
+        var fullUrl = /^https?:/.test(link) ? link
+          : 'https://mooc1.chaoxing.com' + (link.charAt(0) === '/' ? '' : '/') + link;
+        out.push({
+          title: title, status: state, course: course, remain: txt(tds[4]),
+          url: fullUrl, type: 'exam', endTime: endTime, key: examId
+        });
+      }
+      return rows.length >= $CX_EXAM_PAGE_SIZE;
+    });
+  }
+  function run(start, pageNo) {
+    if (pageNo >= $CX_EXAM_MAX_PAGES) { push({ok: true, examList: out}); return; }
+    loadPage(start).then(function (more) {
+      if (more) run(start + $CX_EXAM_PAGE_SIZE, pageNo + 1);
+      else push({ok: true, examList: out});
+    }).catch(function (e) {
+      // 出错时把已拿到的先回传；一条都没有则让上层保留手机端兜底数据
+      push({ok: out.length > 0, examList: out, error: String(e)});
+    });
+  }
+  run(0, 0);
 })();
 """
 }
@@ -899,6 +1040,24 @@ fun ChaoxingScreen(onBack: () -> Unit) {
         }
     }
 
+    /** 考试列表抓完后：接着查各课程的「AI实践」，没有课程就直接收尾同步待办 */
+    fun continueAfterExams() {
+        val first = courses.firstOrNull()
+        if (first == null) {
+            actives = emptyList()
+            allActives = emptyList()
+            loading = false
+            status = ""
+            syncTodos(works + exams)
+        } else {
+            status = "正在读取 AI实践…"
+            webView?.loadUrl(
+                "https://mobilelearn.chaoxing.com/page/active/stuActiveList" +
+                    "?courseId=${first.cid}&classId=${first.cls}&cpi=${first.cpi}"
+            )
+        }
+    }
+
     // JS Bridge：抓取结果回传后解析成卡片数据
     val bridge = remember {
         object {
@@ -907,6 +1066,18 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                 ui {
                     try {
                         val o = JSONObject(json)
+                        if (o.has("examList")) {
+                            // 桌面端考试列表页回传：成功时替换手机端兜底列表
+                            val list = parseTasks(o.optJSONArray("examList"), "exam")
+                            if (o.optBoolean("ok")) {
+                                exams = list
+                                Log.i(CX_TAG, "考试列表抓到 ${list.size} 条")
+                            } else {
+                                Log.i(CX_TAG, "考试列表抓取失败，保留手机端兜底：${o.optString("error")}")
+                            }
+                            continueAfterExams()
+                            return@ui
+                        }
                         if (o.has("actives")) {
                             // 第二轮：各课程的「AI实践」查询结果
                             val all = parseActives(o.optJSONArray("actives"))
@@ -968,21 +1139,11 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                         status = if (newWorks.isEmpty() && newExams.isEmpty()) {
                             "没有读到任务，先确认学习通已登录好～"
                         } else ""
-                        // 刷新就顺手同步待办：未完成的自动进待办
-                        syncTodos(newWorks + newExams)
-                        // 第一轮带回课程表：切到 mobilelearn 域继续查「AI实践」
+                        // 第一轮带回课程表；接着切到桌面端考试列表页抓完整考试
                         val cs = parseCourses(o.optJSONArray("courses"))
                         courses = cs
-                        val first = cs.firstOrNull()
-                        if (first == null) {
-                            loading = false
-                        } else {
-                            status = "正在读取 AI实践…"
-                            webView?.loadUrl(
-                                "https://mobilelearn.chaoxing.com/page/active/stuActiveList" +
-                                    "?courseId=${first.cid}&classId=${first.cls}&cpi=${first.cpi}"
-                            )
-                        }
+                        status = "正在读取考试…"
+                        webView?.loadUrl(CX_EXAM_LIST_URL)
                     } catch (e: Exception) {
                         loading = false
                         status = "解析失败：${e.message}"
@@ -1050,10 +1211,10 @@ fun ChaoxingScreen(onBack: () -> Unit) {
         }
     }
 
-    // 抓取超时兜底：WebView 里 20 门课并行请求，正常几秒完成
+    // 抓取超时兜底：作业聚合页 + 考试列表翻页 + 各课程 AI实践，正常十几秒完成
     LaunchedEffect(loading, needLogin) {
         if (loading && !needLogin) {
-            delay(60_000)
+            delay(90_000)
             if (loading) {
                 loading = false
                 status = "读取超时了，点右上角刷新再试一次～"
@@ -1255,6 +1416,27 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                                         ui { needLogin = false }
                                         view.evaluateJavascript(CX_FETCH_JS, null)
                                     }
+                                    // 桌面端考试列表页：同源 POST 翻页抓全部考试（按当前学期/近期过滤）
+                                    u.contains("/exam-ans/exam/test/examcode/examlist") -> {
+                                        if (loading) {
+                                            val ts = Repo.state.value.tableSettings()
+                                            val zone = ZoneId.systemDefault()
+                                            val start = ts.startDate?.let { LocalDate.ofEpochDay(it) }
+                                            val semStart = start?.minusDays(7)
+                                                ?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: 0L
+                                            val semEnd = start
+                                                ?.plusDays(ts.maxWeek * 7L + 21)
+                                                ?.atTime(23, 59, 59)
+                                                ?.atZone(zone)?.toInstant()?.toEpochMilli() ?: 0L
+                                            val now = System.currentTimeMillis()
+                                            val recentStart = now - CX_RECENT_WINDOW_DAYS * 86_400_000L
+                                            val recentEnd = now + CX_RECENT_WINDOW_DAYS * 86_400_000L
+                                            view.evaluateJavascript(
+                                                examListFetchJs(courses, semStart, semEnd, recentStart, recentEnd),
+                                                null
+                                            )
+                                        }
+                                    }
                                     // mooc2-ans 跳板页：在这里并发核对每条 AI实践 的完成状态
                                     u.contains("ai-start-tit1.png") -> {
                                         if (loading && aiChecks.isNotEmpty()) {
@@ -1398,7 +1580,10 @@ private fun parseTasks(arr: org.json.JSONArray?, type: String): List<CxTask> {
                 status = o.optString("status"),
                 remain = o.optString("remain"),
                 url = o.optString("url"),
-                type = type
+                type = type,
+                endTime = o.optLong("endTime"),
+                key = o.optString("key"),
+                cpi = o.optString("cpi")
             )
         )
     }

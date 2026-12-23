@@ -24,8 +24,8 @@ android {
         applicationId = "com.anon.schedule"
         minSdk = 26
         targetSdk = 36
-        versionCode = 46
-        versionName = "1.11.1"
+        versionCode = 47
+        versionName = "1.11.2"
     }
 
     signingConfigs {

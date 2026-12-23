@@ -1,6 +1,8 @@
 package com.anon.schedule.ui.schedule
 
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -47,7 +49,7 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -105,11 +107,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -139,6 +143,7 @@ import com.anon.schedule.data.Settings
 import com.anon.schedule.data.ShownCourse
 import com.anon.schedule.data.TableBean
 import com.anon.schedule.data.TimeSlot
+import com.anon.schedule.data.belongsTo
 import com.anon.schedule.data.tableSettings
 import com.anon.schedule.ui.common.GradientSlider
 import com.anon.schedule.ui.common.TileBlue
@@ -205,10 +210,12 @@ fun ScheduleScreen(
     onWidgetDialogShown: () -> Unit = {}
 ) {
     val st by Repo.state.collectAsState()
+    val context = LocalContext.current
     var detail by remember { mutableStateOf<ShownCourse?>(null) }
     var showMore by remember { mutableStateOf(false) }
     var showImportMenu by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ShownCourse?>(null) }
+    var copyTarget by remember { mutableStateOf<ShownCourse?>(null) }
     var addingWidget by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -390,17 +397,33 @@ fun ScheduleScreen(
                 onMoveCourse = { item, day, node ->
                     val w = page + 1
                     val d = item.detail
-                    // 有开学日期时只是"这一周调过去"，冲突只看这一周；否则是长期改课表，按课程原周次范围判断
-                    val weekly = Repo.dateOfWeekDay(st, w, d.day) != null
-                    val names = CourseLogic.conflictsOf(
-                        st = st, tableId = st.currentTableId, day = day, startNode = node, step = d.step,
-                        startWeek = if (weekly) w else d.startWeek,
-                        endWeek = if (weekly) w else d.endWeek,
-                        type = if (weekly) 0 else d.type,
-                        ignoreDetailId = d.id
-                    ).mapNotNull { c -> st.courses.firstOrNull { it.id == c.courseId }?.name }.distinct()
-                    if (names.isEmpty()) quickMoveCourse(st, w, item, day, node)
-                    else pendingMove = MoveConflict(item, w, day, node, names)
+                    val rec = item.record
+                    // 拖回原位 = 撤销调课，不该被同名的另一门课拦成「时间冲突」
+                    val backToOrigin = rec != null && rec.type == 0 && run {
+                        val orig = if (rec.detailId > 0) st.details.firstOrNull { it.id == rec.detailId } else null
+                        when {
+                            orig != null -> orig.day == day && orig.startNode == node
+                            rec.fromNode > 0 -> d.day == day && rec.fromNode == node
+                            else -> st.details.any {
+                                it.courseId == item.course.id && it.day == day && it.startNode == node
+                            }
+                        }
+                    }
+                    if (backToOrigin) {
+                        quickMoveCourse(st, w, item, day, node)
+                    } else {
+                        // 有开学日期时只是"这一周调过去"，冲突只看这一周；否则是长期改课表，按课程原周次范围判断
+                        val weekly = Repo.dateOfWeekDay(st, w, d.day) != null
+                        val names = CourseLogic.conflictsOf(
+                            st = st, tableId = st.currentTableId, day = day, startNode = node, step = d.step,
+                            startWeek = if (weekly) w else d.startWeek,
+                            endWeek = if (weekly) w else d.endWeek,
+                            type = if (weekly) 0 else d.type,
+                            ignoreDetailId = d.id
+                        ).mapNotNull { c -> st.courses.firstOrNull { it.id == c.courseId }?.name }.distinct()
+                        if (names.isEmpty()) quickMoveCourse(st, w, item, day, node)
+                        else pendingMove = MoveConflict(item, w, day, node, names)
+                    }
                 },
                 onAddAt = { day, node -> addAt = Triple(page + 1, day, node) }
             )
@@ -417,14 +440,35 @@ fun ScheduleScreen(
             },
             onCopy = { shown ->
                 detail = null
-                val stNow = Repo.state.value
-                val oldCourse = shown.course
-                val newCourse = oldCourse.copy(id = Repo.nextId(), name = oldCourse.name)
-                val newDetails = stNow.details.filter { it.courseId == oldCourse.id }
-                    .map { it.copy(id = Repo.nextId(), courseId = newCourse.id) }
-                Repo.update { s -> s.copy(courses = s.courses + newCourse, details = s.details + newDetails) }
+                copyTarget = shown
             },
             onDelete = { detail = null; deleteTarget = it }
+        )
+    }
+
+    // 复制课程前先确认：避免把「复制」图标误当成复制文字，也说明副本可以单独拖动
+    copyTarget?.let { shown ->
+        AlertDialog(
+            onDismissRequest = { copyTarget = null },
+            title = { Text("复制课程") },
+            text = {
+                Text("会在原位复制一门相同的「${shown.course.name}」，副本可以单独拖动和编辑。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    copyTarget = null
+                    val stNow = Repo.state.value
+                    val oldCourse = shown.course
+                    val newCourse = oldCourse.copy(id = Repo.nextId(), name = oldCourse.name)
+                    val newDetails = stNow.details.filter { it.courseId == oldCourse.id }
+                        .map { it.copy(id = Repo.nextId(), courseId = newCourse.id) }
+                    Repo.update { s -> s.copy(courses = s.courses + newCourse, details = s.details + newDetails) }
+                    Toast.makeText(context, "已复制，可拖动副本调整时间", Toast.LENGTH_SHORT).show()
+                }) { Text("复制") }
+            },
+            dismissButton = {
+                TextButton(onClick = { copyTarget = null }) { Text("取消") }
+            }
         )
     }
 
@@ -539,9 +583,14 @@ private fun quickMoveCourse(st: AppState, week: Int, item: ShownCourse, targetDa
     if (rec != null && rec.type == 0) {
         // 调课卡再拖动：改写这条调课记录；拖回原位 = 撤销调课，恢复原状
         val newTo = Repo.dateOfWeekDay(st, week, targetDay) ?: return
-        // 同名课可能有多个节次的 detail，落点与任意原始节次一致即视为拖回原位
-        val backToOrig = st.details.any {
-            it.courseId == item.course.id && it.day == targetDay && it.startNode == targetNode
+        // 新数据按 detailId 找它自己的原始位置；旧数据仍按课程名兜底
+        val orig = if (rec.detailId > 0) st.details.firstOrNull { it.id == rec.detailId } else null
+        val backToOrig = if (orig != null) {
+            orig.day == targetDay && orig.startNode == targetNode
+        } else {
+            st.details.any {
+                it.courseId == item.course.id && it.day == targetDay && it.startNode == targetNode
+            }
         }
         if (backToOrig) {
             Repo.update { s -> s.copy(records = s.records.filterNot { it.id == rec.id }) }
@@ -563,12 +612,15 @@ private fun quickMoveCourse(st: AppState, week: Int, item: ShownCourse, targetDa
     val to = Repo.dateOfWeekDay(st, week, targetDay)
     if (from != null && to != null) {
         Repo.update { s ->
-            // 先清掉这门课在该日期附近、同一源节次的旧调课记录，避免重复叠加；
-            // 同门课其它节次的调课记录保持不动
+            // 先清掉这一节在该日期附近的旧调课记录，避免重复叠加；
+            // 同名课程的其它节次（另一条 detail）互不影响
             val cleaned = s.records.filterNot { r ->
-                r.type == 0 && r.name == item.course.name &&
-                        (r.fromNode == 0 || r.fromNode == d.startNode) &&
-                        (r.fromDate == from.toEpochDay() || r.toDate == to.toEpochDay())
+                r.type == 0 && r.belongsTo(s.currentTableId) && (
+                        (r.detailId > 0 && r.detailId == d.id) ||
+                                (r.detailId <= 0 && r.name == item.course.name &&
+                                        (r.fromNode == 0 || r.fromNode == d.startNode) &&
+                                        (r.fromDate == from.toEpochDay() || r.toDate == to.toEpochDay()))
+                        )
             }
             s.copy(
                 records = cleaned + ChangeRecord(
@@ -576,6 +628,7 @@ private fun quickMoveCourse(st: AppState, week: Int, item: ShownCourse, targetDa
                     fromDate = from.toEpochDay(), toDate = to.toEpochDay(),
                     name = item.course.name, teacher = d.teacher, room = d.room,
                     startNode = targetNode, step = d.step, fromNode = d.startNode,
+                    detailId = d.id,
                     tableId = s.currentTableId
                 )
             )
@@ -1423,6 +1476,8 @@ fun CourseDetailSheet(
     onDelete: (ShownCourse) -> Unit
 ) {
     val st by Repo.state.collectAsState()
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val d = shown.detail
     val typeText = when (d.type) {
         1 -> "单周"
@@ -1525,7 +1580,15 @@ fun CourseDetailSheet(
                                 Text(
                                     shown.course.name,
                                     style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.pointerInput(shown.course.name) {
+                                        detectTapGestures(onLongPress = {
+                                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("课程名称", shown.course.name))
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            Toast.makeText(ctx, "已复制课程名", Toast.LENGTH_SHORT).show()
+                                        })
+                                    }
                                 )
                                 if (shown.record != null) {
                                     Text(
@@ -1544,7 +1607,7 @@ fun CourseDetailSheet(
                             }
                             if (shown.record == null) {
                                 IconButton(onClick = { onCopy(shown) }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "复制")
+                                    Icon(Icons.Default.PostAdd, contentDescription = "复制课程")
                                 }
                                 IconButton(onClick = { onEdit(shown.course.id) }) {
                                     Icon(Icons.Default.Edit, contentDescription = "编辑")

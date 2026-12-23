@@ -821,6 +821,34 @@ private data class CxTask(
 )
 
 /**
+ * 学习通任务页上次的抓取结果（进程内缓存）：
+ * 退出页面后仍保留，下次进入先用它把列表和数量立刻画出来，再在后台静默刷新。
+ */
+private object CxTaskCache {
+    var loaded = false
+    var works: List<CxTask> = emptyList()
+    var exams: List<CxTask> = emptyList()
+    var actives: List<CxTask> = emptyList()
+    var allActives: List<CxTask> = emptyList()
+    var courses: List<CxCourse> = emptyList()
+
+    fun save(
+        works: List<CxTask>,
+        exams: List<CxTask>,
+        actives: List<CxTask>,
+        allActives: List<CxTask>,
+        courses: List<CxCourse>
+    ) {
+        this.works = works
+        this.exams = exams
+        this.actives = actives
+        this.allActives = allActives
+        this.courses = courses
+        loaded = true
+    }
+}
+
+/**
  * 学习通任务页：
  * - 未登录时展示登录 WebView；
  * - 已登录后 WebView 缩成 1dp 后台加载聚合页抓数据；
@@ -837,16 +865,18 @@ fun ChaoxingScreen(onBack: () -> Unit) {
     var needLogin by remember { mutableStateOf(false) }
     var showWeb by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
+    // 带缓存进入时的后台静默刷新：不显示「正在读取…」和状态文字，列表保持可见
+    var silentRefresh by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
-    var works by remember { mutableStateOf<List<CxTask>>(emptyList()) }
-    var exams by remember { mutableStateOf<List<CxTask>>(emptyList()) }
+    var works by remember { mutableStateOf(CxTaskCache.works) }
+    var exams by remember { mutableStateOf(CxTaskCache.exams) }
     // 进行中的「AI实践」（官方 App 的作业列表不收它们，这里单独一栏 + 同步进待办）
-    var actives by remember { mutableStateOf<List<CxTask>>(emptyList()) }
+    var actives by remember { mutableStateOf(CxTaskCache.actives) }
     // 全部「AI实践」含已结束，用于回填完成状态
-    var allActives by remember { mutableStateOf<List<CxTask>>(emptyList()) }
+    var allActives by remember { mutableStateOf(CxTaskCache.allActives) }
     // 待核对的完成状态；非空时会把 WebView 导航到 mooc2-ans 域执行核对
     var aiChecks by remember { mutableStateOf<List<CxAiCheck>>(emptyList()) }
-    var courses by remember { mutableStateOf<List<CxCourse>>(emptyList()) }
+    var courses by remember { mutableStateOf(CxTaskCache.courses) }
     var status by remember { mutableStateOf("") }
     // 学习通提交成功后发 CLIENT_EXIT_LEVEL，用来收起作答页
     var exitWork by remember { mutableStateOf(false) }
@@ -1040,6 +1070,11 @@ fun ChaoxingScreen(onBack: () -> Unit) {
         }
     }
 
+    /** 把当前状态写进进程内缓存，下次进入页面先显示这份数据 */
+    fun saveCache() {
+        CxTaskCache.save(works, exams, actives, allActives, courses)
+    }
+
     /** 考试列表抓完后：接着查各课程的「AI实践」，没有课程就直接收尾同步待办 */
     fun continueAfterExams() {
         val first = courses.firstOrNull()
@@ -1047,7 +1082,9 @@ fun ChaoxingScreen(onBack: () -> Unit) {
             actives = emptyList()
             allActives = emptyList()
             loading = false
+            silentRefresh = false
             status = ""
+            saveCache()
             syncTodos(works + exams)
         } else {
             status = "正在读取 AI实践…"
@@ -1071,6 +1108,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                             val list = parseTasks(o.optJSONArray("examList"), "exam")
                             if (o.optBoolean("ok")) {
                                 exams = list
+                                saveCache()
                                 Log.i(CX_TAG, "考试列表抓到 ${list.size} 条")
                             } else {
                                 Log.i(CX_TAG, "考试列表抓取失败，保留手机端兜底：${o.optString("error")}")
@@ -1088,7 +1126,9 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                             aiChecks = checks
                             if (checks.isEmpty()) {
                                 loading = false
+                                silentRefresh = false
                                 status = ""
+                                saveCache()
                                 syncTodos(works + exams + all)
                             } else {
                                 // 完成状态只能在 mooc2-ans 域查：借一张同域图片当跳板
@@ -1121,13 +1161,16 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                             allActives = updated
                             actives = updated.filter { it.status != "已结束" }
                             loading = false
+                            silentRefresh = false
                             status = ""
+                            saveCache()
                             Log.i(CX_TAG, "AI完成状态核对：${doneIds.size}/${aiChecks.size} 条已完成")
                             syncTodos(works + exams + updated)
                             return@ui
                         }
                         if (!o.optBoolean("ok")) {
                             loading = false
+                            silentRefresh = false
                             needLogin = true
                             return@ui
                         }
@@ -1146,6 +1189,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                         webView?.loadUrl(CX_EXAM_LIST_URL)
                     } catch (e: Exception) {
                         loading = false
+                        silentRefresh = false
                         status = "解析失败：${e.message}"
                     }
                 }
@@ -1181,17 +1225,19 @@ fun ChaoxingScreen(onBack: () -> Unit) {
         return null
     }
 
-    /** 加载聚合页；拿不到 uid 就去登录 */
-    fun loadTasks(wv: WebView? = webView) {
+    /** 加载聚合页；拿不到 uid 就去登录。silent=true 时如果有缓存就后台静默刷新 */
+    fun loadTasks(wv: WebView? = webView, silent: Boolean = false) {
         val uid = readUid()
         if (uid == null) {
             needLogin = true
             loading = false
+            silentRefresh = false
             wv?.loadUrl(CX_LOGIN_URL)
         } else {
             needLogin = false
             loading = true
-            status = "正在读取学习通任务…"
+            silentRefresh = silent && CxTaskCache.loaded
+            status = if (silentRefresh) "" else "正在读取学习通任务…"
             wv?.loadUrl("$CX_WORK_URL?userId=$uid")
         }
     }
@@ -1217,6 +1263,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
             delay(90_000)
             if (loading) {
                 loading = false
+                silentRefresh = false
                 status = "读取超时了，点右上角刷新再试一次～"
             }
         }
@@ -1276,7 +1323,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                     }
                 }
 
-                if (loading && !needLogin) {
+                if (loading && !needLogin && !silentRefresh) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(16.dp)
@@ -1290,7 +1337,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                     }
                 }
 
-                if (status.isNotEmpty() && !needLogin) {
+                if (status.isNotEmpty() && !needLogin && !silentRefresh) {
                     Text(
                         status,
                         style = MaterialTheme.typography.bodySmall,
@@ -1410,6 +1457,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                                     u.contains("passport2") || u.contains("mlogin") -> ui {
                                         needLogin = true
                                         loading = false
+                                        silentRefresh = false
                                     }
                                     // 聚合页：注入抓取脚本
                                     u.contains("/work/stu-work") -> {
@@ -1456,6 +1504,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                                             if (uid != null) {
                                                 needLogin = false
                                                 loading = true
+                                                silentRefresh = false
                                                 view.loadUrl("$CX_WORK_URL?userId=$uid")
                                             } else {
                                                 needLogin = true
@@ -1466,7 +1515,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                             }
                         }
                         webView = this
-                        if (!needLogin) loadTasks(this) else loadUrl(CX_LOGIN_URL)
+                        if (!needLogin) loadTasks(this, silent = true) else loadUrl(CX_LOGIN_URL)
                     }
                 }
             )

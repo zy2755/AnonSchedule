@@ -35,6 +35,21 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.11.2",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-22",
+                items = listOf(
+                    "优化：学习通任务页会缓存上次的作业、考试和 AI实践，进入页面先立刻显示上次结果，同时在后台静默刷新，刷完再更新",
+                    "修复：复制同名课程后拖动其中一节，会把同位置另一节一起带走、拖回时误报时间冲突的问题；现在调课精确到具体节次",
+                    "优化：课程详情的复制按钮换成更明确的「新增」图标，复制前会弹窗确认并说明副本可单独拖动",
+                    "新增：长按课程详情里的课程名称可以复制课名",
+                    "版本：升级到 1.11.2"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.11.1",
         days = listOf(
             UpdateDay(

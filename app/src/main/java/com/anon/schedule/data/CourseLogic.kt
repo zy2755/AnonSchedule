@@ -76,6 +76,8 @@ object CourseLogic {
         // 调课：fromDate 当天被挪走的课 → 从当天移除（name 为空 = 当天全部课程整体挪走）
         for (m in movedOut) {
             base = when {
+                // 新数据精确到具体安排：同名课程复制出来的另一节不会被一起挪走
+                m.detailId > 0 -> base.filter { it.id != m.detailId }
                 m.name.isEmpty() -> emptyList()
                 // 指定源节次的调课只挪走这一节，同门课的其它节次保持不动
                 m.fromNode > 0 -> base.filter {
@@ -105,13 +107,17 @@ object CourseLogic {
             val fromWeek = startDate?.let { weekOf(it, from) } ?: 1
             // 指定源节次时只取那一节，避免同门课的多个节次被一起复制过来
             val origin = tableDetails.filter {
-                it.day == from.dayOfWeek.value && validInWeek(it, fromWeek) &&
-                    (r.fromNode <= 0 || it.startNode == r.fromNode)
+                if (r.detailId > 0) {
+                    it.id == r.detailId && validInWeek(it, fromWeek)
+                } else {
+                    it.day == from.dayOfWeek.value && validInWeek(it, fromWeek) &&
+                        (r.fromNode <= 0 || it.startNode == r.fromNode)
+                }
             }
             for (d in origin) {
                 val c = courseOf(st, d) ?: continue
-                // 指定课程名的调课只挪这一门，并采用目标节次
-                if (r.name.isNotEmpty() && c.name != r.name) continue
+                // 旧数据按课程名匹配；新数据已按 detailId 精确定位，改名也不会跟丢
+                if (r.detailId <= 0 && r.name.isNotEmpty() && c.name != r.name) continue
                 val nd = if (r.name.isNotEmpty() && r.startNode >= 1) {
                     d.copy(startNode = r.startNode, step = r.step)
                 } else d

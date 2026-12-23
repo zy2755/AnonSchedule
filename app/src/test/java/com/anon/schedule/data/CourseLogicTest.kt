@@ -32,14 +32,15 @@ class CourseLogicTest {
 
     private fun state(
         details: List<DetailBean> = listOf(courseA(), courseB()),
-        records: List<ChangeRecord> = emptyList()
+        records: List<ChangeRecord> = emptyList(),
+        courses: List<CourseBean> = listOf(
+            CourseBean(id = 1, name = "高数", tableId = table),
+            CourseBean(id = 2, name = "英语", tableId = table)
+        )
     ) = AppState(
         tables = listOf(TableBean(id = table)),
         currentTableId = table,
-        courses = listOf(
-            CourseBean(id = 1, name = "高数", tableId = table),
-            CourseBean(id = 2, name = "英语", tableId = table)
-        ),
+        courses = courses,
         details = details,
         records = records,
         settings = Settings(startDate = start.toEpochDay(), showOtherWeek = true)
@@ -159,6 +160,37 @@ class CourseLogicTest {
         assertEquals(1, mon.size)
         assertNotNull(mon.first().record)
         assertEquals(9, mon.first().detail.startNode)
+    }
+
+    @Test
+    fun `同名课程的复制副本按 detailId 单独调课 不会把另一节一起带走`() {
+        val tuesday = start.plusDays(1)
+        val dup = DetailBean(
+            id = 5, courseId = 3, day = 1, startNode = 1, step = 2,
+            startWeek = 1, endWeek = 16, type = 0, tableId = table
+        )
+        val st = state(
+            courses = listOf(
+                CourseBean(id = 1, name = "高数", tableId = table),
+                CourseBean(id = 3, name = "高数", tableId = table)
+            ),
+            details = listOf(courseA(), dup),
+            records = listOf(
+                ChangeRecord(
+                    id = 1, type = 0, fromDate = start.toEpochDay(), toDate = tuesday.toEpochDay(),
+                    name = "高数", startNode = 1, step = 2, fromNode = 1, detailId = 5, tableId = table
+                )
+            )
+        )
+        // 原位置只剩没被拖走的那一节，副本已经挪到周二
+        val mon = CourseLogic.dayCourses(st, start, 1, table, start, true)
+        assertEquals(1, mon.size)
+        assertEquals(1L, mon.first().detail.id)
+
+        val tue = CourseLogic.dayCourses(st, tuesday, 1, table, start, true)
+        assertEquals(1, tue.size)
+        assertNotNull(tue.first().record)
+        assertEquals(5L, tue.first().detail.id)
     }
 
     @Test

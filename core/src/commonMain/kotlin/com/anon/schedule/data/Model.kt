@@ -69,6 +69,7 @@ data class ChangeRecord(
     val startNode: Int = 1,
     val step: Int = 1,
     val fromNode: Int = 0,   // 被调课的源节次；0 = 按课程名整体匹配（旧数据行为）
+    val detailId: Long = 0L, // 被调课的具体安排 id；同名课程各自独立，0 = 旧数据按课程名/源节次匹配
     val tableId: Long = -1L  // 归属课表；-1 = 旧数据（无该字段），加载时归到当时打开的课表
 )
 

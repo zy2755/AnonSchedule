@@ -3,6 +3,8 @@
     <!-- 启动窗口/闪屏底色：默认用深色，避免"白屏一闪再变深色"；浅色用户由 MainActivity 动态改回浅色 -->
     <style name="Theme.CourseTable" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#FF000000</item>
+        <!-- 启动窗口里状态栏图标保持浅色，避免闪一下深色图标 -->
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
     </style>
 </resources>

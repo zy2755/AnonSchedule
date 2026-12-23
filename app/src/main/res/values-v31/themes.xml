@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Android 12+ 系统闪屏（SplashScreen）单独读取 windowSplashScreenBackground，
+      只设 windowBackground 不生效，会退回系统默认浅色底，启动时先白一下。
+      这里显式设成深色，和 App 深色启动窗口对齐。
+    -->
+    <style name="Theme.CourseTable" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF000000</item>
+        <item name="android:windowSplashScreenBackground">#FF000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

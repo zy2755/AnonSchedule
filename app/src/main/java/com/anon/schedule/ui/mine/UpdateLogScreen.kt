@@ -38,6 +38,12 @@ private val updateEntries = listOf(
         version = "1.11.2",
         days = listOf(
             UpdateDay(
+                date = "2026-12-23",
+                items = listOf(
+                    "修复：每次启动 App 会先白屏闪一下的问题，补上 Android 12+ 系统闪屏的深色底色"
+                )
+            ),
+            UpdateDay(
                 date = "2026-12-22",
                 items = listOf(
                     "优化：学习通任务页会缓存上次的作业、考试和 AI实践，进入页面先立刻显示上次结果，同时在后台静默刷新，刷完再更新",

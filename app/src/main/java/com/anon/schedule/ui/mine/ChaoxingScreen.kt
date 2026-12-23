@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.View
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -67,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -821,10 +823,12 @@ private data class CxTask(
 )
 
 /**
- * 学习通任务页上次的抓取结果（进程内缓存）：
- * 退出页面后仍保留，下次进入先用它把列表和数量立刻画出来，再在后台静默刷新。
+ * 学习通任务页上次的抓取结果（内存 + 本地文件）：
+ * 退出页面甚至进程被杀后重进，都先用上次的结果把列表和数量立刻画出来，再在后台静默刷新。
  */
 private object CxTaskCache {
+    private const val FILE_NAME = "cx_task_cache.json"
+
     var loaded = false
     var works: List<CxTask> = emptyList()
     var exams: List<CxTask> = emptyList()
@@ -846,6 +850,97 @@ private object CxTaskCache {
         this.courses = courses
         loaded = true
     }
+
+    private fun taskToJson(t: CxTask): JSONObject = JSONObject()
+        .put("title", t.title)
+        .put("course", t.course)
+        .put("status", t.status)
+        .put("remain", t.remain)
+        .put("url", t.url)
+        .put("type", t.type)
+        .put("endTime", t.endTime)
+        .put("key", t.key)
+        .put("cpi", t.cpi)
+
+    private fun taskFromJson(o: JSONObject): CxTask = CxTask(
+        title = o.optString("title"),
+        course = o.optString("course"),
+        status = o.optString("status"),
+        remain = o.optString("remain"),
+        url = o.optString("url"),
+        type = o.optString("type", "work"),
+        endTime = o.optLong("endTime"),
+        key = o.optString("key"),
+        cpi = o.optString("cpi")
+    )
+
+    private fun taskListToJson(list: List<CxTask>): JSONArray =
+        JSONArray().also { arr -> list.forEach { arr.put(taskToJson(it)) } }
+
+    private fun taskListFromJson(arr: JSONArray?): List<CxTask> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<CxTask>(arr.length())
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(taskFromJson(it)) }
+        return out
+    }
+
+    /** 把当前缓存写到应用私有目录，进程重启后还能读回来 */
+    fun persist(ctx: Context) {
+        runCatching {
+            val root = JSONObject()
+                .put("works", taskListToJson(works))
+                .put("exams", taskListToJson(exams))
+                .put("actives", taskListToJson(actives))
+                .put("allActives", taskListToJson(allActives))
+                .put(
+                    "courses",
+                    JSONArray().also { arr ->
+                        courses.forEach { c ->
+                            arr.put(
+                                JSONObject()
+                                    .put("cid", c.cid)
+                                    .put("cls", c.cls)
+                                    .put("cpi", c.cpi)
+                                    .put("fid", c.fid)
+                                    .put("name", c.name)
+                            )
+                        }
+                    }
+                )
+            File(ctx.filesDir, FILE_NAME).writeText(root.toString())
+        }
+    }
+
+    /** 进入页面时把上次落盘的结果读回内存（只读一次） */
+    fun ensureLoaded(ctx: Context) {
+        if (loaded) return
+        runCatching {
+            val file = File(ctx.filesDir, FILE_NAME)
+            if (!file.exists()) return
+            val root = JSONObject(file.readText())
+            val cs = ArrayList<CxCourse>()
+            root.optJSONArray("courses")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    cs.add(
+                        CxCourse(
+                            cid = o.optString("cid"),
+                            cls = o.optString("cls"),
+                            cpi = o.optString("cpi"),
+                            fid = o.optString("fid"),
+                            name = o.optString("name")
+                        )
+                    )
+                }
+            }
+            works = taskListFromJson(root.optJSONArray("works"))
+            exams = taskListFromJson(root.optJSONArray("exams"))
+            actives = taskListFromJson(root.optJSONArray("actives"))
+            allActives = taskListFromJson(root.optJSONArray("allActives"))
+            courses = cs
+            loaded = true
+        }
+    }
 }
 
 /**
@@ -861,12 +956,28 @@ fun ChaoxingScreen(onBack: () -> Unit) {
     val main = remember { Handler(Looper.getMainLooper()) }
     fun ui(block: () -> Unit) = main.post(block)
 
+    // 上次抓取结果从本地读回，进程被杀后重进也能直接显示上次的列表和数量
+    val appCtx = LocalContext.current.applicationContext
+    remember { CxTaskCache.ensureLoaded(appCtx) }
+    // 有缓存时先把列表画出来，稍后再创建 WebView：WebView 首次初始化会卡住主线程近一秒，
+    // 当场挂载会把首帧一起拖住，看起来就像缓存没生效、进去先空白
+    var mountWeb by remember { mutableStateOf(!CxTaskCache.loaded) }
+    LaunchedEffect(Unit) {
+        if (!mountWeb) {
+            delay(400)
+            mountWeb = true
+        }
+    }
+
     var webView by remember { mutableStateOf<WebView?>(null) }
     var needLogin by remember { mutableStateOf(false) }
     var showWeb by remember { mutableStateOf(false) }
+    // 点进任务卡片后等目标页 onPageFinished 再露出 WebView，加载期间用主题底 + 转圈盖住白屏
+    var webLoaded by remember { mutableStateOf(false) }
+    var webStarted by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     // 带缓存进入时的后台静默刷新：不显示「正在读取…」和状态文字，列表保持可见
-    var silentRefresh by remember { mutableStateOf(false) }
+    var silentRefresh by remember { mutableStateOf(CxTaskCache.loaded) }
     var tab by remember { mutableIntStateOf(0) }
     var works by remember { mutableStateOf(CxTaskCache.works) }
     var exams by remember { mutableStateOf(CxTaskCache.exams) }
@@ -880,6 +991,32 @@ fun ChaoxingScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf("") }
     // 学习通提交成功后发 CLIENT_EXIT_LEVEL，用来收起作答页
     var exitWork by remember { mutableStateOf(false) }
+    val pageBgArgb = MaterialTheme.colorScheme.background.toArgb()
+
+    // 等页面真正画出内容再撤遮罩：onPageFinished 时学习通 H5 可能还是空白白屏
+    fun revealTaskWhenReady(view: WebView) {
+        var tries = 0
+        fun check() {
+            if (!showWeb || !webStarted || webLoaded) return
+            view.evaluateJavascript(
+                "(function(){var b=document.body;if(!b)return 0;" +
+                    "var t=(b.innerText||'').replace(/\\s+/g,'');" +
+                    "return (t.length>0 || b.querySelector('img,iframe'))?1:0;})()"
+            ) { raw ->
+                ui {
+                    if (!showWeb || !webStarted || webLoaded) return@ui
+                    if (raw == "1" || tries >= 30) {
+                        view.setBackgroundColor(android.graphics.Color.WHITE)
+                        webLoaded = true
+                    } else {
+                        tries++
+                        main.postDelayed({ check() }, 120)
+                    }
+                }
+            }
+        }
+        check()
+    }
 
     // ---------------- 附件 / 拍照上传 ----------------
     val ctx = LocalContext.current
@@ -1070,9 +1207,10 @@ fun ChaoxingScreen(onBack: () -> Unit) {
         }
     }
 
-    /** 把当前状态写进进程内缓存，下次进入页面先显示这份数据 */
+    /** 把当前状态写进缓存（内存 + 本地文件），下次进入页面先显示这份数据 */
     fun saveCache() {
         CxTaskCache.save(works, exams, actives, allActives, courses)
+        CxTaskCache.persist(appCtx)
     }
 
     /** 考试列表抓完后：接着查各课程的「AI实践」，没有课程就直接收尾同步待办 */
@@ -1238,6 +1376,7 @@ fun ChaoxingScreen(onBack: () -> Unit) {
             loading = true
             silentRefresh = silent && CxTaskCache.loaded
             status = if (silentRefresh) "" else "正在读取学习通任务…"
+            wv?.setBackgroundColor(pageBgArgb)
             wv?.loadUrl("$CX_WORK_URL?userId=$uid")
         }
     }
@@ -1283,7 +1422,13 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                 title = { Text("学习通任务") },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (showWeb) showWeb = false else onBack()
+                        if (showWeb) {
+                            showWeb = false
+                            webLoaded = false
+                            webStarted = false
+                        } else {
+                            onBack()
+                        }
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
@@ -1377,9 +1522,16 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                         items(list) { item ->
                             TaskCard(item) {
                                 showWeb = true
+                                webLoaded = false
+                                webStarted = false
+                                // 加载期间 WebView 本身也先用主题深色兜底，避免页面没画完前露白
+                                webView?.setBackgroundColor(pageBgArgb)
                                 // 先让 WebView 拿到全屏尺寸再加载：视口为 0 时页面会把 html/body 算成 0 高，
                                 // 题目区和底部按钮都会被裁到视口外
-                                webView?.postDelayed({ webView?.loadUrl(item.url) }, 150)
+                                webView?.postDelayed({
+                                    webStarted = true
+                                    webView?.loadUrl(item.url)
+                                }, 150)
                             }
                         }
                     }
@@ -1398,14 +1550,16 @@ fun ChaoxingScreen(onBack: () -> Unit) {
             }
 
             // WebView：登录时全屏；抓取时缩成 1dp 留在后台执行 JS；点卡片时全屏
-            AndroidView(
-                // 白底衬：网页自身不画背景时，深色 App 背景会把深色文字吞掉
-                modifier = if (needLogin || showWeb) Modifier.fillMaxSize().background(Color.White)
+            // 首帧先画缓存列表，下一帧再挂 WebView，避免 WebView 初始化拖住首帧
+            if (mountWeb) AndroidView(
+                // 背景色交给 WebView 自己管：后台抓取时保持主题深色，真正展示页面时才切白
+                modifier = if (needLogin || showWeb) Modifier.fillMaxSize()
                 else Modifier.size(1.dp),
                 factory = { ctx ->
                     WebView(lightUiModeContext(ctx)).apply {
-                        // 页面 body 是透明的，深色 App 背景会让深色文字看不见：铺一层白底
-                        setBackgroundColor(android.graphics.Color.WHITE)
+                        // 初始先铺主题底色：WebView 刚挂载/后台抓取时不会闪一整块白；
+                        // 真正要展示页面时再按需切白底（登录页 / 任务页内容就绪）
+                        setBackgroundColor(pageBgArgb)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = true
@@ -1454,10 +1608,13 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                                 val u = url.lowercase()
                                 when {
                                     // 登录页：显示出来让用户登录
-                                    u.contains("passport2") || u.contains("mlogin") -> ui {
-                                        needLogin = true
-                                        loading = false
-                                        silentRefresh = false
+                                    u.contains("passport2") || u.contains("mlogin") -> {
+                                        view.setBackgroundColor(android.graphics.Color.WHITE)
+                                        ui {
+                                            needLogin = true
+                                            loading = false
+                                            silentRefresh = false
+                                        }
                                     }
                                     // 聚合页：注入抓取脚本
                                     u.contains("/work/stu-work") -> {
@@ -1512,13 +1669,41 @@ fun ChaoxingScreen(onBack: () -> Unit) {
                                         }
                                     }
                                 }
+                                // 页面 HTML 完成后再确认已有实际内容才收起加载遮罩
+                                if (showWeb && webStarted) revealTaskWhenReady(view)
                             }
                         }
                         webView = this
                         if (!needLogin) loadTasks(this, silent = true) else loadUrl(CX_LOGIN_URL)
                     }
+                },
+                update = { view ->
+                    // 后台抓取时 WebView 只负责跑 JS：设成不可见，
+                    // 否则它按页面尺寸测量会把深色底铺满、盖住下面的缓存列表
+                    val visible = needLogin || showWeb
+                    view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
                 }
             )
+
+            // 打开任务详情的加载遮罩：WebView 背景是白色，页面没画出来前先盖住，避免白屏一闪
+            if (showWeb && !webLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(Modifier.size(28.dp))
+                        Text(
+                            "正在打开页面…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
+                }
+            }
 
             // 图片单选时自己给入口：系统选择器在 HyperOS 上不一定带相机
             if (pickDialog) {

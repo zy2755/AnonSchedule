@@ -86,6 +86,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.anon.schedule.ui.theme.LocalCardAlpha
+import com.anon.schedule.ui.theme.LocalGlass
 import com.anon.schedule.ui.theme.LocalHasBackground
 import com.anon.schedule.ui.theme.LocalPaletteAccent
 import com.anon.schedule.ui.theme.LocalPaletteAccentDeep
@@ -128,10 +129,11 @@ fun GlassCard(
     val shape = RoundedCornerShape(20.dp)
     val surfaceColor = MaterialTheme.colorScheme.surface
     val darkCard = surfaceColor.luminance() < 0.5f
+    // 液态玻璃开启时才做毛玻璃卡片；关闭后卡片走半透明实色（仍吃「卡片背景不透明度」滑杆）
+    val glassOn = LocalGlass.current
     // 平台能不能真模糊由 Haze 自己判断（API 31 已知 RenderNode 问题会默认禁用，
-    // 更低版本走 scrim）。卡片只做「普通磨砂」，液态玻璃开关不再影响卡片，
-    // 这样不开启液态玻璃时，不透明度滑杆也能实时生效。
-    val realGlass = haze != null
+    // 更低版本走 scrim）
+    val realGlass = haze != null && glassOn
     // 注意：这里拿到的是 State，不是 Float；只在 draw 阶段读，避免拖动时整卡重组
     val alphaState = LocalCardAlpha.current
     // 玻璃配方固定：拖动滑块时绝不能重建 HazeStyle，否则每帧都要重新录制并模糊
@@ -196,8 +198,8 @@ fun GlassCard(
                             else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
                             shape = shape
                         )
-                        // 有背景图但平台不支持模糊：半透明渐变 + 灰线兜底
-                        hasBg -> Modifier
+                        // 开了液态玻璃、有背景图但平台不支持模糊：半透明渐变 + 灰线兜底
+                        glassOn && hasBg -> Modifier
                             .background(
                                 brush = Brush.verticalGradient(
                                     listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)

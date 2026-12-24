@@ -35,6 +35,20 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.11.3",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-24",
+                items = listOf(
+                    "新增：主题配色新增「莫奈」取色（Android 12 及以上），跟随系统壁纸与系统主题自动配色；Android 12 以下不显示该色卡",
+                    "新增：设置里可关闭「悬浮底栏」，关闭后底栏变成贴在屏幕底部的常驻导航栏",
+                    "新增：恢复「液态玻璃」开关（控制卡片毛玻璃与悬浮底栏玻璃），仅在开启悬浮底栏时可设置；关闭悬浮底栏时液态玻璃会一并关闭并写回设置",
+                    "版本：升级到 1.11.3"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.11.2",
         days = listOf(
             UpdateDay(

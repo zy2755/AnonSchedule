@@ -48,7 +48,7 @@ class SemesterProgressWidget : AppWidgetProvider() {
             val today = LocalDate.now()
             val start = s.startDate?.let { LocalDate.ofEpochDay(it) }
             val maxWeek = s.maxWeek.coerceAtLeast(1)
-            val accent = appPalette(s.themePalette).accent.toArgb()
+            val accent = appPalette(ctx, s.themePalette).accent.toArgb()
 
             val views = RemoteViews(ctx.packageName, R.layout.widget_semester_progress)
             // 顶部小竖线用当前配色的点缀色，和 App 里的主题保持一致

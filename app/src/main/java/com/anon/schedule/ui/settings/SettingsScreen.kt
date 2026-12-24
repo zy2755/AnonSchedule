@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -77,8 +78,8 @@ import com.anon.schedule.notify.ClassReminder
 import com.anon.schedule.notify.NextClassNotifier
 import com.anon.schedule.ui.common.GroupCard
 import com.anon.schedule.ui.theme.AppPalette
-import com.anon.schedule.ui.theme.AppPalettes
 import com.anon.schedule.ui.theme.appPalette
+import com.anon.schedule.ui.theme.paletteChoices
 import com.anon.schedule.ui.common.GroupLabel
 import com.anon.schedule.ui.common.GroupRow
 import com.anon.schedule.ui.common.NumberPickerDialog
@@ -399,9 +400,51 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit, scrollState
                     icon = Icons.Default.ColorLens,
                     tileColor = TileCyan,
                     title = "主题配色",
-                    subtitle = "${appPalette(global.themePalette).label} · 明暗模式自动适配",
+                    subtitle = "${appPalette(context, global.themePalette).label} · 明暗模式自动适配",
                     onClick = { showPaletteSheet = true }
                 )
+                GroupRow(
+                    icon = Icons.Default.Layers,
+                    tileColor = TileBlue,
+                    title = "悬浮底栏",
+                    subtitle = if (global.floatingDock) "悬浮在页面之上，与屏幕边缘留出间距"
+                    else "贴在屏幕底部，占满整条底边",
+                    trailing = {
+                        PillSwitch(
+                            checked = global.floatingDock,
+                            onCheckedChange = { on ->
+                                Repo.update { st ->
+                                    st.copy(
+                                        settings = st.settings.copy(
+                                            floatingDock = on,
+                                            // 关闭悬浮底栏时直接把液态玻璃设置也写回关闭
+                                            liquidGlass = if (on) st.settings.liquidGlass else false
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                    }
+                )
+                if (global.floatingDock) {
+                    GroupRow(
+                        icon = Icons.Default.AutoAwesome,
+                        tileColor = TilePurple,
+                        title = "液态玻璃",
+                        subtitle = if (global.liquidGlass) "卡片与内容透出下方背景的毛玻璃质感"
+                        else "关闭时卡片使用实色背景",
+                        trailing = {
+                            PillSwitch(
+                                checked = global.liquidGlass,
+                                onCheckedChange = { on ->
+                                    Repo.update { st ->
+                                        st.copy(settings = st.settings.copy(liquidGlass = on))
+                                    }
+                                }
+                            )
+                        }
+                    )
+                }
                 GroupRow(
                     icon = Icons.Default.Image,
                     tileColor = TileGreen,
@@ -667,6 +710,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit, scrollState
     }
 
     if (showPaletteSheet) {
+        // Android 12 以下不提供莫奈取色，色卡列表里不出现它
+        val choices = remember(context) { paletteChoices(context) }
         val darkDialog = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val dialogBg = if (darkDialog) Color(0xFF1E1B21) else MaterialTheme.colorScheme.surface
         val optionBg = if (darkDialog) Color(0xFF2C2C31) else Color(0xFFF1F1F3)
@@ -696,7 +741,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit, scrollState
                 )
                 Spacer(Modifier.height(18.dp))
                 // 3 列色卡：每行最多 3 个，不足的用等宽占位撑住对齐
-                AppPalettes.chunked(3).forEach { rowPalettes ->
+                choices.chunked(3).forEach { rowPalettes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

@@ -94,8 +94,8 @@ class WeekTimetableWidget : AppWidgetProvider() {
         private fun render(ctx: Context, st: AppState, w: Int, h: Int): Bitmap {
             val s = st.tableSettings()
             val dark = resolveDark(ctx, s.themeMode)
-            val bg = paletteBackgroundColor(s.themePalette, dark).toArgb()
-            val accent = appPalette(s.themePalette).accent.toArgb()
+            val bg = paletteBackgroundColor(ctx, s.themePalette, dark).toArgb()
+            val accent = appPalette(ctx, s.themePalette).accent.toArgb()
             val textMain = if (dark) 0xFFF2F2F7.toInt() else 0xFF1B1B20.toInt()
             val textDim = if (dark) 0xFF9EA3AC.toInt() else 0xFF6C7077.toInt()
             val gridColor = withAlpha(textMain, 26)

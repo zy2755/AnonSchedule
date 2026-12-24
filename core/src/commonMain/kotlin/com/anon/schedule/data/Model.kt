@@ -144,7 +144,8 @@ data class Settings(
     val themeMode: Int = 2,              // 0=跟随系统 1=浅色 2=深色（默认深色）
     val themePalette: Int = 0,           // 主题配色 id（见 AppPalette，0=石墨）
     val appIcon: Int = 0,                // 桌面图标 id（见 AppIcon，0=原版插画）
-    val liquidGlass: Boolean = false,    // 液态玻璃
+    val floatingDock: Boolean = true,    // 悬浮底栏（false=贴在屏幕底部）
+    val liquidGlass: Boolean = false,    // 液态玻璃（仅悬浮底栏开启时可用）
     val courseTodoEnabled: Boolean = true, // 点开课程时可加待办/规划
     val cardAlphaPercent: Int = 100,     // 卡片背景不透明度 %
     val backgroundPath: String? = null,  // 背景图

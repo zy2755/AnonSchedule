@@ -1,5 +1,7 @@
 package com.anon.schedule.ui.theme
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -7,6 +9,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +24,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 
 /** 是否启用液态玻璃（透出底层背景的半透明质感） */
 val LocalGlass = staticCompositionLocalOf { false }
@@ -381,12 +386,54 @@ val AppPalettes: List<AppPalette> = listOf(
     )
 )
 
+/** 莫奈取色（系统动态取色）的伪配色 id；仅 Android 12+ 可用 */
+const val MONET_PALETTE_ID = 6
+
+/** 系统动态取色是否可用：Android 12（API 31）起才开放 */
+fun monetAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
 /** 按 id 取配色，未知 id 回落到默认「石墨」 */
 fun appPalette(id: Int): AppPalette = AppPalettes.firstOrNull { it.id == id } ?: AppPalettes.first()
+
+/** 带 context 取配色：id=6 且 Android 12+ 时走系统动态取色，其余回落固定配色 */
+fun appPalette(context: Context, id: Int): AppPalette {
+    if (id == MONET_PALETTE_ID && monetAvailable()) {
+        // 系统动态色自带的 background 与 surface 几乎同色，卡片会平铺在背景上没层次；
+        // 这里借用同一套动态色板里的容器层级，把页面底色压深一档、卡片提亮一档
+        val lightBase = dynamicLightColorScheme(context)
+        val darkBase = dynamicDarkColorScheme(context)
+        val light = lightBase.copy(
+            background = lightBase.surfaceContainer,
+            surface = lightBase.surfaceContainerLowest
+        )
+        val dark = darkBase.copy(
+            background = darkBase.surfaceContainerLowest,
+            surface = darkBase.surfaceContainerLow
+        )
+        return AppPalette(
+            id = MONET_PALETTE_ID,
+            label = "莫奈",
+            light = light,
+            dark = dark,
+            accent = light.primaryContainer,
+            accentDeep = light.onPrimaryContainer,
+            darkBarAccent = dark.primary
+        )
+    }
+    return appPalette(id)
+}
+
+/** 设置页色卡列表：Android 12 以下不提供莫奈取色 */
+fun paletteChoices(context: Context): List<AppPalette> =
+    if (monetAvailable()) AppPalettes + appPalette(context, MONET_PALETTE_ID) else AppPalettes
 
 /** 该配色 + 明暗的窗口底色（非 Composable，启动窗口设置用） */
 fun paletteBackgroundColor(paletteId: Int, dark: Boolean): Color =
     if (dark) appPalette(paletteId).dark.background else appPalette(paletteId).light.background
+
+/** 带 context 的窗口底色：支持莫奈动态取色 */
+fun paletteBackgroundColor(context: Context, paletteId: Int, dark: Boolean): Color =
+    if (dark) appPalette(context, paletteId).dark.background else appPalette(context, paletteId).light.background
 
 /** 当前主题模式最终是不是深色（0 跟随系统 / 1 浅色 / 2 深色） */
 @Composable
@@ -399,7 +446,7 @@ fun isDarkMode(themeMode: Int): Boolean = when (themeMode) {
 /** 该主题模式 + 配色下的窗口/页面底色，启动窗口与切换过渡都靠它对齐 */
 @Composable
 fun themeBackgroundColor(themeMode: Int, paletteId: Int = 0): Color =
-    paletteBackgroundColor(paletteId, isDarkMode(themeMode))
+    paletteBackgroundColor(LocalContext.current, paletteId, isDarkMode(themeMode))
 
 /** 主题切换渐变的时长：整套配色同时插值，短了像闪、长了拖沓 */
 private const val THEME_FADE_MS = 450
@@ -411,7 +458,8 @@ fun AppTheme(
     liquidGlass: Boolean,
     content: @Composable () -> Unit
 ) {
-    val palette = appPalette(paletteId)
+    val context = LocalContext.current
+    val palette = remember(paletteId) { appPalette(context, paletteId) }
     val target = if (isDarkMode(themeMode)) palette.dark else palette.light
     // 深浅切换：把整套 ColorScheme 从旧配色逐帧插值到新配色。
     // 走主题层而不是全屏遮罩，是因为 Dialog 等独立窗口盖不住，插值才能让弹窗一起渐变。

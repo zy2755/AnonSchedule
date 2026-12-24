@@ -47,8 +47,12 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -268,7 +272,7 @@ class MainActivity : ComponentActivity() {
         }
         window.setBackgroundDrawable(
             ColorDrawable(
-                paletteBackgroundColor(Repo.state.value.settings.themePalette, dark).toArgb()
+                paletteBackgroundColor(this, Repo.state.value.settings.themePalette, dark).toArgb()
             )
         )
         // 从桌面快捷方式进来：进课表页后直接弹出「添加小部件」
@@ -299,10 +303,12 @@ class MainActivity : ComponentActivity() {
             //  · wallpaperHaze = 只有壁纸，给卡片，避免把别的卡片也模糊进去
             val contentHaze = rememberHazeState()
             val wallpaperHaze = rememberHazeState()
+            // 悬浮底栏关闭时液态玻璃强制视为关闭（设置页那边也已把它写回 false）
+            val liquidOn = st.settings.floatingDock && st.settings.liquidGlass
             AppTheme(
                 themeMode = st.settings.themeMode,
                 paletteId = st.settings.themePalette,
-                liquidGlass = st.settings.liquidGlass
+                liquidGlass = liquidOn
             ) {
                 val surface = MaterialTheme.colorScheme.surfaceContainer
                 // 卡片垫色用比 surface 略深一档的 surfaceContainer：
@@ -320,9 +326,9 @@ class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(
                     LocalHasBackground provides hasBackground,
-                    LocalContentHaze provides if (st.settings.liquidGlass) contentHaze else null,
-                    // 卡片只做普通磨砂：有背景图就提供采样源，不再受液态玻璃开关影响
-                    LocalWallpaperHaze provides if (hasBackground) wallpaperHaze else null,
+                    LocalContentHaze provides if (liquidOn) contentHaze else null,
+                    // 卡片只做普通磨砂：有背景图且液态玻璃开启时才提供采样源
+                    LocalWallpaperHaze provides if (hasBackground && liquidOn) wallpaperHaze else null,
                     LocalHazeStyle provides glassStyle
                 ) {
                     // 单独一层：拖动时只重组这一层 + 卡片，不牵动 AppTheme / AppRoot 整棵树
@@ -480,9 +486,11 @@ fun AppRoot(
         // 药丸尺寸只用来算三等分格宽；位置不再需要（手写快照链路已删）。
         var pillSize by remember { mutableStateOf(IntSize.Zero) }
 
+        // 液态玻璃关闭时底栏走实色药丸：不录制备份层，也不传 backdrop
+        val dockGlassOn = st.settings.floatingDock && st.settings.liquidGlass
         // LiquidDock 的折射源：整页（背景 + 内容）录进 Backdrop，供底栏透镜采样。
         // API 31 以下 Backdrop 不可用，传 null 时 LiquidDock 自己渲染着色兜底。
-        val backdrop = if (android.os.Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
+        val backdrop = if (dockGlassOn && android.os.Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
 
         // 主内容 = 悬浮底栏的采样源。Haze 自己按平台选 RenderEffect / RenderScript /
         // 兜底 scrim，并在滚动时逐帧同步；不再有 30fps 快照节流与模拟器频闪 workaround。
@@ -663,24 +671,76 @@ fun AppRoot(
             }
         }
 
-        // 液态玻璃底栏（LiquidDock）：选中胶囊 + 凸出透镜 + 页面/文字双路折射
+        // 底栏：悬浮底栏（LiquidDock）或贴在屏幕底部的常驻导航栏
         if (navVisible) {
-            LiquidDock(
-                backdrop = backdrop,
-                tabs = navTabs,
-                selectedIndex = tab,
-                onSelect = { tab = it },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-            )
+            if (st.settings.floatingDock) {
+                LiquidDock(
+                    backdrop = backdrop,
+                    tabs = navTabs,
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                )
+            } else {
+                DockedNavBar(
+                    selected = tab,
+                    onSelect = { tab = it },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                )
+            }
         }
     }
 }
 
 /** 底栏三个槽位：顺序必须与 TabSlot 的索引一致（0 今日课表 / 1 课表 / 2 我的） */
 private val navTabs = listOf("今日课表", "课表", "我的").map { LiquidDockTab(it) }
+
+/** 贴底导航栏的三个槽位：名称 + 图标 */
+private val dockedNavItems = listOf(
+    "今日课表" to Icons.Default.Today,
+    "课表" to Icons.Default.DateRange,
+    "我的" to Icons.Default.Person
+)
+
+/** 贴在屏幕底部的常驻导航栏：关闭悬浮底栏后使用，全宽占满底边 */
+@Composable
+private fun DockedNavBar(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        )
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp
+        ) {
+            dockedNavItems.forEachIndexed { i, item ->
+                NavigationBarItem(
+                    selected = selected == i,
+                    onClick = { onSelect(i) },
+                    icon = { Icon(item.second, contentDescription = item.first) },
+                    label = { Text(item.first) },
+                    colors = NavigationBarItemDefaults.colors(
+                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+            }
+        }
+    }
+}
 
 /** tab 容器：非选中时移出屏幕（屏蔽触摸）且不绘制，但保持组合——切 tab 零重组 */
 @Composable

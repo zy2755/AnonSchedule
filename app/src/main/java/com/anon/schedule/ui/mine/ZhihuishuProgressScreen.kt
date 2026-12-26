@@ -2,6 +2,7 @@ package com.anon.schedule.ui.mine
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -26,9 +27,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +58,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.anon.schedule.data.ChaoxingProgressLogic
 import com.anon.schedule.data.CxProgressFilter
 import com.anon.schedule.data.Repo
+import com.anon.schedule.data.SecurePrefs
 import com.anon.schedule.data.ZhihuishuProgressLogic
 import com.anon.schedule.data.ZhsProgressCourse
 import com.anon.schedule.ui.common.GlassCard
@@ -116,6 +121,40 @@ private fun saveZhsCookies(ctx: Context) {
     runCatching { cm.flush() }
 }
 
+/**
+ * 清掉智慧树相关域的全部 cookie + 登录态快照。
+ * 用于登录页跳转死循环（login.zhihuishu.com ↔ passport.zhihuishu.com）时的自救：
+ * 只清智慧树，不动学习通等其他平台的 WebView cookie。
+ */
+private fun resetZhsLoginCookies(ctx: Context) {
+    val cm = CookieManager.getInstance()
+    val hosts = listOf(
+        "https://login.zhihuishu.com",
+        "https://passport.zhihuishu.com",
+        "https://user.zhihuishu.com",
+        "https://www.zhihuishu.com",
+        "https://onlineweb.zhihuishu.com",
+        "https://onlinestuh5.zhihuishu.com",
+        "https://onlineservice-api.zhihuishu.com"
+    )
+    hosts.forEach { host ->
+        val raw = runCatching { cm.getCookie(host) }.getOrNull().orEmpty()
+        raw.split(';').map { it.trim().substringBefore('=') }
+            .filter { it.isNotBlank() }
+            .forEach { name ->
+                cm.setCookie(host, "$name=; Max-Age=0; path=/")
+                cm.setCookie(host, "$name=; Max-Age=0; path=/; domain=.zhihuishu.com")
+            }
+    }
+    ctx.getSharedPreferences(ZHS_COOKIE_PREFS, Context.MODE_PRIVATE)
+        .edit().remove(ZHS_COOKIE_KEY).apply()
+    runCatching { cm.flush() }
+}
+
+/** 日志脱敏：隐藏 URL 里的一次性 token 参数值 */
+private fun redactZhsUrl(u: String): String =
+    u.replace(Regex("([?&](?:pwd|ticket|token)=)[^&]+"), "$1***")
+
 /** 把上次保存的 cookie 写回 CookieManager */
 private fun restoreZhsCookies(ctx: Context) {
     val raw = ctx.getSharedPreferences(ZHS_COOKIE_PREFS, Context.MODE_PRIVATE)
@@ -131,6 +170,166 @@ private fun restoreZhsCookies(ctx: Context) {
     }
     runCatching { cm.flush() }
 }
+
+/** 智慧树自动登录凭据：学校 + 学号 + 密码（Keystore 加密只存本机） */
+internal data class ZhsLogin(val school: String, val user: String, val pwd: String)
+
+/**
+ * 智慧树账号密码（Keystore 加密存本机，只用于登录页自动填充）。
+ * 存法跟教务一致走 [SecurePrefs]，不落明文、不上传。
+ */
+internal object ZhsCreds {
+    private const val K_SCHOOL = "zhs_school"
+    private const val K_USER = "zhs_user"
+    private const val K_PWD = "zhs_pwd"
+
+    fun load(context: Context): ZhsLogin? {
+        val user = SecurePrefs.getString(context, K_USER)?.takeIf { it.isNotBlank() } ?: return null
+        val pwd = SecurePrefs.getString(context, K_PWD)?.takeIf { it.isNotBlank() } ?: return null
+        val school = SecurePrefs.getString(context, K_SCHOOL).orEmpty()
+        return ZhsLogin(school, user, pwd)
+    }
+
+    fun save(context: Context, school: String, user: String, pwd: String) {
+        SecurePrefs.putString(context, K_SCHOOL, school)
+        SecurePrefs.putString(context, K_USER, user)
+        SecurePrefs.putString(context, K_PWD, pwd)
+    }
+
+    fun clear(context: Context) {
+        SecurePrefs.remove(context, K_SCHOOL)
+        SecurePrefs.remove(context, K_USER)
+        SecurePrefs.remove(context, K_PWD)
+    }
+}
+
+/**
+ * 自动登录脚本：智慧树新登录页（login.zhihuishu.com，Element Plus）默认停在「学号登录」，
+ * 先用页面自己的学校下拉框搜索并选中学校（远程搜索，等选项出现再点），再填学号密码、
+ * 勾选协议、点页面自己的「登录」按钮。之后弹出的网易易盾滑块验证由用户手动拖一下完成。
+ * 没保存学校（旧版本存的凭据）时不自动提交，避免用错表单把账号试错锁掉。
+ */
+private fun zhsAutoLoginJs(school: String, user: String, pwd: String): String = """
+(function(){
+  try{
+    var LOG='ZHS_AUTO ', SCHOOL=${JSONObject.quote(school)}, USER=${JSONObject.quote(user)}, PWD=${JSONObject.quote(pwd)};
+    function visible(el){
+      if(!el) return false;
+      var r=el.getBoundingClientRect(), s=window.getComputedStyle(el);
+      return r.width>0 && r.height>0 && s.display!=='none' && s.visibility!=='hidden';
+    }
+    function setVal(el,v){
+      var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+      setter.call(el,v);
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+      el.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    function findTab(name){
+      var tabs=document.querySelectorAll('.el-tabs__item');
+      for(var i=0;i<tabs.length;i++){
+        if((tabs[i].textContent||'').trim()===name && visible(tabs[i])) return tabs[i];
+      }
+      return null;
+    }
+    function pickSchoolInput(){
+      var ins=document.querySelectorAll('input[name="school"]');
+      for(var i=0;i<ins.length;i++){ if(visible(ins[i])) return ins[i]; }
+      return null;
+    }
+    function agreeIfNeeded(){
+      var cbs=document.querySelectorAll('input[type="checkbox"]');
+      for(var i=0;i<cbs.length;i++){
+        var cb=cbs[i]; if(cb.checked) continue;
+        var wrap=cb.closest('.el-checkbox') || cb.parentElement;
+        if(!wrap || !visible(wrap)) continue;
+        var t=wrap.textContent||'';
+        if(t.indexOf('同意')>=0 || t.indexOf('阅读')>=0 || t.indexOf('协议')>=0 || cbs.length===1){
+          wrap.click();
+          return;
+        }
+      }
+    }
+    function submit(){
+      var u=null, us=document.querySelectorAll('input[name="username"]');
+      for(var i=0;i<us.length;i++){ if(visible(us[i])){ u=us[i]; break; } }
+      var p=null, ps=document.querySelectorAll('input[type="password"]');
+      for(var j=0;j<ps.length;j++){ if(visible(ps[j])){ p=ps[j]; break; } }
+      if(!u || !p){ console.log(LOG+'noform'); return; }
+      if(u.value || p.value){ console.log(LOG+'filled'); return; }
+      setVal(u, USER);
+      setVal(p, PWD);
+      agreeIfNeeded();
+      var btn=null, cands=document.querySelectorAll('.base-button-component, button, .el-button');
+      for(var b=0;b<cands.length;b++){
+        var t=(cands[b].textContent||'').replace(/\s+/g,'');
+        if(t==='登录' && visible(cands[b])){ btn=cands[b]; break; }
+      }
+      var sv=pickSchoolInput();
+      console.log(LOG+'form u='+u.value.length+' p='+p.value.length+' school='+(sv?sv.value:'-')+' btn='+(btn?'1':'0'));
+      if(btn) setTimeout(function(){ btn.click(); }, 150);
+    }
+    function selectSchool(inp, done){
+      if(!inp){ console.log(LOG+'no_school_input'); done(false); return; }
+      if((inp.value||'').trim()===SCHOOL){ console.log(LOG+'school_ready'); done(true); return; }
+      var box=inp.closest('.el-select') || inp.parentElement;
+      try{ box.click(); }catch(e){}
+      try{ inp.focus(); }catch(e){}
+      setVal(inp, SCHOOL);
+      var tries=0;
+      var timer=setInterval(function(){
+        tries++;
+        var items=document.querySelectorAll('.el-select-dropdown__item');
+        var best=null;
+        for(var i=0;i<items.length;i++){
+          var it=items[i]; if(!visible(it)) continue;
+          var tx=(it.textContent||'').trim();
+          if(tx===SCHOOL){ best=it; break; }
+          if(!best && tx && (tx.indexOf(SCHOOL)>=0 || SCHOOL.indexOf(tx)>=0)) best=it;
+        }
+        if(best){
+          clearInterval(timer);
+          console.log(LOG+'school_opt '+tries+' '+(best.textContent||'').trim());
+          best.click();
+          setTimeout(function(){ done(true); }, 400);
+          return;
+        }
+        if(tries===8){
+          // 下拉可能被关掉/搜索没触发，再补一次输入事件
+          try{ inp.focus(); setVal(inp, SCHOOL); }catch(e){}
+        }
+        if(tries>=18){ clearInterval(timer); console.log(LOG+'school_fail'); done(false); }
+      }, 200);
+    }
+    function runStudent(){
+      // SPA 挂在登录页后表单可能还要几百毫秒才渲染出来：轮询等学校下拉框出现
+      var tries=0;
+      var wait=setInterval(function(){
+        tries++;
+        var inp=pickSchoolInput();
+        if(inp){
+          clearInterval(wait);
+          selectSchool(inp, function(ok){
+            if(ok) submit(); else console.log(LOG+'abort_school');
+          });
+        } else if(tries>=15){
+          clearInterval(wait);
+          console.log(LOG+'no_school_input');
+        }
+      }, 400);
+    }
+    if(!SCHOOL){ console.log(LOG+'no_school'); return 'no_school'; }
+    var stu=findTab('学号登录');
+    if(stu && stu.className.indexOf('is-active')<0){
+      stu.click();
+      console.log(LOG+'tab_stu');
+      setTimeout(runStudent, 600);
+    } else {
+      runStudent();
+    }
+    return 'scheduled';
+  }catch(e){ console.log('ZHS_AUTO err '+e); return 'err'; }
+})();
+"""
 
 /**
  * 布局修复：智慧树登录/课程 SPA 在 WebView 首次布局前初始化时会拿到 0 高度，
@@ -263,6 +462,13 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
     var showWeb by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    // 保存的账号密码（Keystore 加密）：登录页自动填充，只尝试一次避免密码错时死循环
+    var creds by remember { mutableStateOf(ZhsCreds.load(ctx)) }
+    var autoLoginTried by remember { mutableStateOf(false) }
+    var showCreds by remember { mutableStateOf(false) }
+    // 登录页跳转死循环检测：短时间内在 login/passport 之间来回跳就重置智慧树登录态
+    var loginLoopCount by remember { mutableIntStateOf(0) }
+    var lastLoginLoopAt by remember { mutableStateOf(0L) }
     // 0=本学期（进行中） 1=全部 2=已隐藏
     var filterIndex by rememberSaveable { mutableIntStateOf(0) }
 
@@ -421,18 +627,64 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                     }
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String) {
-                            Log.i(ZHS_TAG, "page: $url")
+                            Log.i(ZHS_TAG, "page: ${redactZhsUrl(url)}")
                             val u = url.lowercase()
                             if (showWeb) return
                             when {
                                 u.contains("passport") || u.contains("login") -> {
+                                    // 智慧树登录页自身有跳转死循环 bug：
+                                    // 带着已登录的 CAS cookie 时，login.zhihuishu.com 会甩去旧版
+                                    // passport.zhihuishu.com/login，旧页面又固定 JS 跳回 login 页，
+                                    // 两边无限来回 → 白屏。短时间内反复落到这里就清掉智慧树
+                                    // 登录 cookie 并重开登录页，回到正常的账号密码表单。
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (now - lastLoginLoopAt > 4000L) loginLoopCount = 0
+                                    loginLoopCount++
+                                    lastLoginLoopAt = now
+                                    if (loginLoopCount >= 4) {
+                                        Log.i(ZHS_TAG, "login redirect loop detected, reset zhihuishu cookies & storage")
+                                        loginLoopCount = 0
+                                        lastLoginLoopAt = 0L
+                                        resetZhsLoginCookies(ctx)
+                                        autoLoginTried = false
+                                        needLogin = true
+                                        loading = false
+                                        status = "登录跳转异常，已自动重置智慧树登录状态，请重新登录"
+                                        // 除了 cookie，登录页的 sessionStorage 还持久化了上一次登录的
+                                        // userStore（含一次性令牌），不一起清掉的话 SPA 挂载后又会把
+                                        // 页面甩去 passport 触发同样的循环。
+                                        runCatching {
+                                            view.stopLoading()
+                                            view.evaluateJavascript(
+                                                "try{sessionStorage.clear();localStorage.clear();}catch(e){}"
+                                            ) {
+                                                view.loadUrl(ZHS_PROBE_URL)
+                                            }
+                                        }.onFailure { view.loadUrl(ZHS_PROBE_URL) }
+                                        return
+                                    }
                                     needLogin = true
                                     loading = false
-                                    status = "请先登录智慧树（账号密码只在页面里提交，本应用不保存）"
+                                    status = "请先登录智慧树（可保存账号密码自动填充，凭据仅加密存本机）"
                                     view.postDelayed({ view.evaluateJavascript(zhsLayoutFixJs(), null) }, 1500)
+                                    // 有保存的账号密码就自动填好并触发登录（滑块验证交给用户）
+                                    val saved = creds
+                                    if (saved != null && !autoLoginTried) {
+                                        autoLoginTried = true
+                                        view.postDelayed({
+                                            runCatching {
+                                                view.evaluateJavascript(zhsAutoLoginJs(saved.school, saved.user, saved.pwd)) { r ->
+                                                    Log.i(ZHS_TAG, "auto login: $r")
+                                                }
+                                            }
+                                        }, 1800)
+                                    }
                                 }
                                 else -> {
                                     needLogin = false
+                                    autoLoginTried = false
+                                    loginLoopCount = 0
+                                    lastLoginLoopAt = 0L
                                     // 已经进到课程页，说明登录态有效：存一份 cookie 快照
                                     saveZhsCookies(ctx)
                                     view.postDelayed({ view.evaluateJavascript(zhsLayoutFixJs(), null) }, 1200)
@@ -456,7 +708,7 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                         if (cur.contains("passport") || cur.contains("login")) {
                             needLogin = true
                             loading = false
-                            status = "请先登录智慧树（账号密码只在页面里提交，本应用不保存）"
+                            status = "请先登录智慧树（可保存账号密码自动填充，凭据仅加密存本机）"
                         } else {
                             needLogin = false
                         }
@@ -519,6 +771,20 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                                         MaterialTheme.colorScheme.error else cardSecondaryColor()
                                 )
                             }
+                            Spacer(Modifier.height(4.dp))
+                            TextButton(
+                                onClick = { showCreds = true },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text(
+                                    when {
+                                        creds == null -> "保存账号密码，下次自动填充"
+                                        creds?.school.isNullOrBlank() -> "补全学校信息，启用自动登录"
+                                        else -> "自动登录已设置 · 点击修改"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                 }
@@ -571,17 +837,31 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
         }
 
         if (needLogin) {
-            Button(
-                onClick = {
-                    needLogin = false
-                    probe()
-                },
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 24.dp, vertical = 36.dp)
+                    .padding(horizontal = 24.dp, vertical = 28.dp)
                     .fillMaxWidth()
             ) {
-                Text("登录完成后点这里继续")
+                TextButton(onClick = { showCreds = true }) {
+                    Text(
+                        when {
+                            creds == null -> "保存账号密码（下次自动填充）"
+                            creds?.school.isNullOrBlank() -> "补全学校信息（启用自动登录）"
+                            else -> "修改保存的账号密码"
+                        }
+                    )
+                }
+                Button(
+                    onClick = {
+                        needLogin = false
+                        probe()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("登录完成后点这里继续")
+                }
             }
         }
 
@@ -603,6 +883,89 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                 )
             }
         }
+    }
+
+    if (showCreds) {
+        val stored = remember(showCreds) { ZhsCreds.load(ctx) }
+        var school by remember(showCreds) { mutableStateOf(stored?.school.orEmpty()) }
+        var user by remember(showCreds) { mutableStateOf(stored?.user.orEmpty()) }
+        var pwd by remember(showCreds) { mutableStateOf(stored?.pwd.orEmpty()) }
+
+        AlertDialog(
+            onDismissRequest = { showCreds = false },
+            title = { Text("智慧树自动登录") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "保存学校、学号与密码后，登录智慧树时会留在「学号登录」自动选学校、填好学号和密码并点登录（滑块验证仍需要手动完成）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "账号密码用系统 Keystore 加密后只存在本机，不上传任何第三方；随时可以在这里清除。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = school,
+                        onValueChange = { school = it },
+                        label = { Text("学校") },
+                        placeholder = { Text("学校全称，例如：浙江大学") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = user,
+                        onValueChange = { user = it },
+                        label = { Text("学号") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pwd,
+                        onValueChange = { pwd = it },
+                        label = { Text("密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "保存后会自动重新打开智慧树登录流程；清掉账号密码请点「清除」。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = school.isNotBlank() && user.isNotBlank() && pwd.isNotBlank(),
+                    onClick = {
+                        val sc = school.trim()
+                        val u = user.trim()
+                        ZhsCreds.save(ctx, sc, u, pwd)
+                        creds = ZhsLogin(sc, u, pwd)
+                        showCreds = false
+                        autoLoginTried = false
+                        // 正在登录页就重走一次流程，让自动填充立刻生效
+                        if (needLogin) probe()
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                Row {
+                    if (stored != null) {
+                        TextButton(
+                            onClick = {
+                                ZhsCreds.clear(ctx)
+                                creds = null
+                                showCreds = false
+                            }
+                        ) { Text("清除", color = MaterialTheme.colorScheme.error) }
+                    }
+                    TextButton(onClick = { showCreds = false }) { Text("取消") }
+                }
+            }
+        )
     }
 }
 

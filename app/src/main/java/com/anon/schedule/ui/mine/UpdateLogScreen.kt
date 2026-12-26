@@ -35,6 +35,19 @@ private data class UpdateEntry(val version: String, val days: List<UpdateDay>)
 /** 更新内容（新的在最上面；改动按版本归类，同一版本内再按日期分段） */
 private val updateEntries = listOf(
     UpdateEntry(
+        version = "1.11.4",
+        days = listOf(
+            UpdateDay(
+                date = "2026-12-26",
+                items = listOf(
+                    "新增：智慧树登录支持保存学校、学号与密码（系统 Keystore 加密仅存本机、不上传），落到登录页会留在「学号登录」自动选学校、填好学号密码并触发登录，滑块验证后即可进入",
+                    "修复：智慧树登录页跳转死循环导致白屏，检测到循环会自动清理异常登录态并重新进入",
+                    "版本：升级到 1.11.4"
+                )
+            )
+        )
+    ),
+    UpdateEntry(
         version = "1.11.3",
         days = listOf(
             UpdateDay(

@@ -126,11 +126,21 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSub: (SubPage) -> Unit, scrollState
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             runCatching {
-                val file = File(context.filesDir, "bg_${st.currentTableId}.png")
+                // 每次换背景用新文件名：路径变了界面才会重新解码刷新，
+                // 不能覆盖同一个 bg_<id>.png，否则路径没变会被当成同一张图不更新
+                val cur = Repo.state.value
+                val tableId = cur.currentTableId
+                val oldPath = cur.tableSettings().backgroundPath
+                val file = File(context.filesDir, "bg_${tableId}_${System.currentTimeMillis()}.png")
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     file.outputStream().use { output -> input.copyTo(output) }
                 }
-                Repo.updateSettings { s -> s.copy(backgroundPath = file.absolutePath) }
+                if (file.length() > 0L) {
+                    Repo.updateSettings { s -> s.copy(backgroundPath = file.absolutePath) }
+                    if (!oldPath.isNullOrBlank() && oldPath != file.absolutePath) {
+                        runCatching { File(oldPath).delete() }
+                    }
+                }
             }
         }
     }

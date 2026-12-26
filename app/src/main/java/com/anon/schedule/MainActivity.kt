@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -203,6 +204,67 @@ private const val EXTRA_ADD_WIDGET = "com.anon.schedule.extra.ADD_WIDGET"
 internal const val EXTRA_OPEN_TODOS = "com.anon.schedule.extra.OPEN_TODOS"
 
 /** 全屏二级页面（栈式导航，可多层叠加） */
+/** 二级页面栈的存档编码：Activity 重建/进程被回收后也能回到原来的页面 */
+private fun encodeSubPage(p: SubPage): String = when (p) {
+    SubPage.Settings -> "Settings"
+    SubPage.CourseList -> "CourseList"
+    SubPage.TimeTable -> "TimeTable"
+    is SubPage.TimeTableEdit -> "TimeTableEdit:${p.id}"
+    SubPage.Quick -> "Quick"
+    is SubPage.EditCourse -> "EditCourse:${p.courseId}"
+    SubPage.ImportZf -> "ImportZf"
+    SubPage.ImportCsv -> "ImportCsv"
+    SubPage.ImportIcs -> "ImportIcs"
+    is SubPage.ImportIcsUri -> "ImportIcsUri:${p.uri}"
+    is SubPage.ImportCsvUri -> "ImportCsvUri:${p.uri}"
+    is SubPage.ImportTimeTableUri -> "ImportTimeTableUri:${p.uri}"
+    SubPage.Grades -> "Grades"
+    SubPage.MonthCalendar -> "MonthCalendar"
+    SubPage.TodoList -> "TodoList"
+    SubPage.Academic -> "Academic"
+    SubPage.UBang -> "UBang"
+    SubPage.Chaoxing -> "Chaoxing"
+    SubPage.CourseProgress -> "CourseProgress"
+    SubPage.UpdateLog -> "UpdateLog"
+    SubPage.AppIcon -> "AppIcon"
+    SubPage.TableManage -> "TableManage"
+    is SubPage.TableSettings -> "TableSettings:${p.tableId}"
+    is SubPage.TableData -> "TableData:${p.tableId}"
+    is SubPage.TableStyle -> "TableStyle:${p.tableId}"
+}
+
+private fun decodeSubPage(s: String): SubPage? {
+    val arg = s.substringAfter(':', "")
+    return when (s.substringBefore(':')) {
+        "Settings" -> SubPage.Settings
+        "CourseList" -> SubPage.CourseList
+        "TimeTable" -> SubPage.TimeTable
+        "TimeTableEdit" -> arg.toLongOrNull()?.let { SubPage.TimeTableEdit(it) }
+        "Quick" -> SubPage.Quick
+        "EditCourse" -> arg.toLongOrNull()?.let { SubPage.EditCourse(it) }
+        "ImportZf" -> SubPage.ImportZf
+        "ImportCsv" -> SubPage.ImportCsv
+        "ImportIcs" -> SubPage.ImportIcs
+        "ImportIcsUri" -> if (arg.isEmpty()) null else SubPage.ImportIcsUri(arg)
+        "ImportCsvUri" -> if (arg.isEmpty()) null else SubPage.ImportCsvUri(arg)
+        "ImportTimeTableUri" -> if (arg.isEmpty()) null else SubPage.ImportTimeTableUri(arg)
+        "Grades" -> SubPage.Grades
+        "MonthCalendar" -> SubPage.MonthCalendar
+        "TodoList" -> SubPage.TodoList
+        "Academic" -> SubPage.Academic
+        "UBang" -> SubPage.UBang
+        "Chaoxing" -> SubPage.Chaoxing
+        "CourseProgress" -> SubPage.CourseProgress
+        "UpdateLog" -> SubPage.UpdateLog
+        "AppIcon" -> SubPage.AppIcon
+        "TableManage" -> SubPage.TableManage
+        "TableSettings" -> arg.toLongOrNull()?.let { SubPage.TableSettings(it) }
+        "TableData" -> arg.toLongOrNull()?.let { SubPage.TableData(it) }
+        "TableStyle" -> arg.toLongOrNull()?.let { SubPage.TableStyle(it) }
+        else -> null
+    }
+}
+
 sealed class SubPage {
     data object Settings : SubPage()
     data object CourseList : SubPage()
@@ -235,6 +297,9 @@ sealed class SubPage {
 }
 
 class MainActivity : ComponentActivity() {
+
+    /** 桌面「添加小部件」快捷方式发来的请求：App 已在运行时也要能弹一次 */
+    private val addWidgetRequest = mutableStateOf(false)
 
     /** 点「待办 DDL」小组件发来的请求：App 已在运行时靠它把待办页压进导航栈 */
     private val openTodosRequest = mutableStateOf(false)
@@ -276,7 +341,7 @@ class MainActivity : ComponentActivity() {
             )
         )
         // 从桌面快捷方式进来：进课表页后直接弹出「添加小部件」
-        val fromWidgetShortcut = intent?.getStringExtra(EXTRA_ADD_WIDGET) == "1"
+        addWidgetRequest.value = intent?.getStringExtra(EXTRA_ADD_WIDGET) == "1"
         // 从「待办 DDL」小组件进来：直接打开待办清单
         openTodosRequest.value = intent?.getStringExtra(EXTRA_OPEN_TODOS) == "1"
         // 从微信等 App「用其他应用打开」.ics / .csv 进来：直接进对应导入页
@@ -334,7 +399,8 @@ class MainActivity : ComponentActivity() {
                     // 单独一层：拖动时只重组这一层 + 卡片，不牵动 AppTheme / AppRoot 整棵树
                     CardAlphaProvider {
                         AppRoot(
-                            addWidgetShortcut = fromWidgetShortcut,
+                            addWidgetShortcut = addWidgetRequest.value,
+                            onAddWidgetShown = { addWidgetRequest.value = false },
                             openTodosShortcut = openTodosRequest.value,
                             onOpenTodosShown = { openTodosRequest.value = false },
                             incomingIcsUri = incomingIcsRequest.value,
@@ -351,6 +417,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // App 已在后台时点「添加小部件」快捷方式：同样直接弹添加小部件
+        if (intent.getStringExtra(EXTRA_ADD_WIDGET) == "1") addWidgetRequest.value = true
         // App 已在后台时点「待办 DDL」小组件：同样直接打开待办清单
         if (intent.getStringExtra(EXTRA_OPEN_TODOS) == "1") openTodosRequest.value = true
         // App 已在后台时从微信「用其他应用打开」文件：同样直接进对应导入页
@@ -386,6 +454,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppRoot(
     addWidgetShortcut: Boolean = false,
+    onAddWidgetShown: () -> Unit = {},
     openTodosShortcut: Boolean = false,
     onOpenTodosShown: () -> Unit = {},
     incomingIcsUri: String? = null,
@@ -400,6 +469,12 @@ fun AppRoot(
     val appDark = isDarkMode(st.settings.themeMode)
     // 快捷方式请求：交给课表页弹一次「添加小部件」，弹完就清掉
     var widgetDialogRequest by remember { mutableStateOf(addWidgetShortcut) }
+    LaunchedEffect(addWidgetShortcut) {
+        if (addWidgetShortcut) {
+            widgetDialogRequest = true
+            onAddWidgetShown()
+        }
+    }
 
     // 背景图（按当前课表）
     val bgPath = st.tableSettings().backgroundPath
@@ -417,7 +492,16 @@ fun AppRoot(
     }
 
     var tab by rememberSaveable { mutableIntStateOf(1) }
-    val subStack = remember { mutableStateListOf<SubPage>() }
+    val subStack = rememberSaveable(
+        saver = listSaver(
+            save = { stack -> stack.map { encodeSubPage(it) } },
+            restore = { saved ->
+                mutableStateListOf<SubPage>().apply {
+                    addAll(saved.mapNotNull { decodeSubPage(it) })
+                }
+            }
+        )
+    ) { mutableStateListOf<SubPage>() }
     // 设置页的滚动位置提到这里保存：进出二级页面时 SettingsScreen 会离开组合，
     // 页内的 rememberScrollState 会随之丢失导致返回后跳回顶部
     val settingsScrollState = rememberScrollState()

@@ -26,9 +26,12 @@
         android:usesCleartextTraffic="true"
         android:supportsRtl="true">
         <!-- 真正的窗口 Activity：不再直接挂在桌面，桌面入口由下面一组 activity-alias 提供 -->
+        <!-- singleTask：桌面图标 / 快捷方式 / 外部打开文件都复用同一个实例，
+             从别的应用切回来不会新建实例导致回到课表默认页 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <!-- 微信 / 文件管理器里「用其他应用打开」.ics：标准 MIME 匹配 -->
             <intent-filter>

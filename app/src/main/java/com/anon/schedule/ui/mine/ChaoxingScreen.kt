@@ -335,15 +335,38 @@ private fun examListFetchJs(
     byKey[c.cid + '_' + c.cls] = c.name || '';
     if (!byCid[c.cid]) byCid[c.cid] = c.name || '';
   }
-  var out = [], seen = {};
+  var out = [], seen = {}, done = false;
+  // 总兜底：翻页请求即使卡住也最多 25 秒回传已拿到的结果，避免页面一直停在「正在读取考试…」
+  var watchdog = setTimeout(function () {
+    pushOnce({ok: out.length > 0, examList: out, error: 'timeout'});
+  }, 25000);
+  function pushOnce(o) {
+    if (done) return;
+    done = true;
+    clearTimeout(watchdog);
+    console.log('CXD_EXAM done count=' + (o.examList ? o.examList.length : 0) +
+      ' ok=' + !!o.ok + ' err=' + (o.error || ''));
+    push(o);
+  }
   var listUrl = '/exam-ans/exam/test/examcode/examlist?edition=0&nohead=0&fid=';
   function loadPage(start) {
     var body = 'start=' + start + '&nohead=0&fid=&status=-1&clientexam=-1&sw=';
-    return fetch(listUrl, {
+    // 单次请求 6 秒超时：网络抽风/代理卡住时 AbortController 中止，走 catch 回传已有结果
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var tid = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 6000) : 0;
+    var opts = {
       method: 'POST', credentials: 'include',
       headers: {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'},
       body: body
-    }).then(function (r) { return r.text(); }).then(function (h) {
+    };
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(listUrl, opts).then(function (r) {
+      clearTimeout(tid);
+      return r.text();
+    }, function (e) {
+      clearTimeout(tid);
+      throw e;
+    }).then(function (h) {
       var doc = new DOMParser().parseFromString(h, 'text/html');
       var rows = doc.querySelectorAll('tr.dataTr');
       for (var i = 0; i < rows.length; i++) {
@@ -389,15 +412,18 @@ private fun examListFetchJs(
     });
   }
   function run(start, pageNo) {
-    if (pageNo >= $CX_EXAM_MAX_PAGES) { push({ok: true, examList: out}); return; }
+    if (done) return;
+    if (pageNo >= $CX_EXAM_MAX_PAGES) { pushOnce({ok: true, examList: out}); return; }
     loadPage(start).then(function (more) {
+      if (done) return;
       if (more) run(start + $CX_EXAM_PAGE_SIZE, pageNo + 1);
-      else push({ok: true, examList: out});
+      else pushOnce({ok: true, examList: out});
     }).catch(function (e) {
-      // 出错时把已拿到的先回传；一条都没有则让上层保留手机端兜底数据
-      push({ok: out.length > 0, examList: out, error: String(e)});
+      // 出错/超时把已拿到的先回传；一条都没有则让上层保留手机端兜底数据
+      pushOnce({ok: out.length > 0, examList: out, error: String(e)});
     });
   }
+  console.log('CXD_EXAM start courses=' + courses.length);
   run(0, 0);
 })();
 """

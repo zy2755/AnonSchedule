@@ -36,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.anon.schedule.data.Repo
 import com.anon.schedule.ui.theme.isDarkMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -97,11 +99,25 @@ fun AcademicScreen(onBack: () -> Unit) {
     var awaitingAcademic by remember { mutableStateOf(false) }
     // 用户手动点了刷新：不管内容变没变都要换一版，否则「统计时间」不会动，看着像没刷新
     var forceReload by remember { mutableStateOf(false) }
+    // 静默刷新超时兜底：自动登录失败/卡住时别让进度条一直挂着，改用 App 自己的居中提示
+    var loadingWatchSeq by remember { mutableIntStateOf(0) }
+    var expiredHint by remember { mutableStateOf(false) }
 
     val st by Repo.state.collectAsState()
     val dark = isDarkMode(st.settings.themeMode)
     val darkNow = rememberUpdatedState(dark)
     val scope = rememberCoroutineScope()
+
+    fun watchLoading(timeoutMs: Long = 15000L) {
+        val seq = ++loadingWatchSeq
+        scope.launch {
+            delay(timeoutMs)
+            if (seq == loadingWatchSeq && loading) {
+                loading = false
+                if (silent) expiredHint = true
+            }
+        }
+    }
 
     fun showHtml(html: String, isView: Boolean) {
         val view = mainView ?: return
@@ -138,6 +154,21 @@ fun AcademicScreen(onBack: () -> Unit) {
     fun readRendered(view: WebView) {
         view.evaluateJavascript(ZF_RENDERED_JS) { raw ->
             val obj = runCatching { JSONObject(zfDecodeJsString(raw).orEmpty()) }.getOrNull()
+            // 正方会话过期弹出了 bootbox 提示：这不是有效内容，别写进快照/缓存。
+            // 有保存账号就主动走一次登录页静默重登，再回来重新抓取。
+            if (obj?.optBoolean("expired") == true) {
+                val creds = saved
+                if (creds != null && !autoLoginTried) {
+                    loading = true
+                    watchLoading(12000L)
+                    syncView?.loadUrl(ZF_LOGIN_URL)
+                } else {
+                    loading = false
+                    expiredHint = true
+                }
+                return@evaluateJavascript
+            }
+            expiredHint = false
             val html = obj?.optString("html").orEmpty()
             if (html.isEmpty()) {
                 loading = false
@@ -219,8 +250,12 @@ fun AcademicScreen(onBack: () -> Unit) {
                     IconButton(
                         onClick = {
                             loading = true
+                            expiredHint = false
+                            watchLoading()
                             if (silent) {
                                 forceReload = true
+                                // 手动刷新时允许再试一次静默自动登录（上次可能只是网差/超时）
+                                autoLoginTried = false
                                 syncView?.loadUrl(ZF_ACADEMIC_URL)
                             } else {
                                 mainView?.reload()
@@ -342,6 +377,9 @@ fun AcademicScreen(onBack: () -> Unit) {
                                                         zfAutoLoginJs(creds.first, creds.second),
                                                         null
                                                     )
+                                                } else {
+                                                    loading = false
+                                                    expiredHint = true
                                                 }
                                             }
 
@@ -444,6 +482,19 @@ fun AcademicScreen(onBack: () -> Unit) {
                     }
                     TextButton(onClick = { showCreds = false }) { Text("取消") }
                 }
+            }
+        )
+    }
+
+    if (expiredHint) {
+        AlertDialog(
+            onDismissRequest = { expiredHint = false },
+            title = { Text("教务登录已过期") },
+            text = {
+                Text("自动登录没有成功，请检查右上角保存的教务学号密码，或到「成绩查询」重新登录教务系统。")
+            },
+            confirmButton = {
+                TextButton(onClick = { expiredHint = false }) { Text("知道了") }
             }
         )
     }

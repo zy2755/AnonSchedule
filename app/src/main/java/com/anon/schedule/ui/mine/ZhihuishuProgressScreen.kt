@@ -434,11 +434,11 @@ private fun zhsParseJs(): String = """
  * 固定等 6 秒是早期为保险留的余量，实测通常 1~2 秒就绪；最多轮询约 9 秒，
  * 超时也注入一次，交给脚本自己兜底。
  */
-private fun injectWhenReady(view: WebView, tries: Int) {
+private fun injectWhenReady(view: WebView, tries: Int, onReady: () -> Unit = {}) {
     val cur = (view.url ?: "").lowercase()
     if (cur.contains("passport") || cur.contains("login")) return
     if (tries == 0) {
-        view.postDelayed({ injectWhenReady(view, 1) }, 800)
+        view.postDelayed({ injectWhenReady(view, 1, onReady) }, 800)
         return
     }
     runCatching {
@@ -446,8 +446,14 @@ private fun injectWhenReady(view: WebView, tries: Int) {
             "(function(){return document.querySelectorAll('dl .courseName').length;})()"
         ) { r ->
             val n = r.trim('"').toIntOrNull() ?: 0
-            if (n > 0 || tries >= 18) view.evaluateJavascript(zhsParseJs(), null)
-            else view.postDelayed({ injectWhenReady(view, tries + 1) }, 500)
+            if (n > 0) {
+                onReady()
+                view.evaluateJavascript(zhsParseJs(), null)
+            } else if (tries >= 18) {
+                view.evaluateJavascript(zhsParseJs(), null)
+            } else {
+                view.postDelayed({ injectWhenReady(view, tries + 1, onReady) }, 500)
+            }
         }
     }
 }
@@ -466,9 +472,11 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
     var creds by remember { mutableStateOf(ZhsCreds.load(ctx)) }
     var autoLoginTried by remember { mutableStateOf(false) }
     var showCreds by remember { mutableStateOf(false) }
-    // 登录页跳转死循环检测：短时间内在 login/passport 之间来回跳就重置智慧树登录态
+    // 登录页跳转死循环检测：只统计 login 与 passport 两个域名之间的往返次数，
+    // 同一域名的重复加载（SPA 内部重定向）不算，避免把正常的登录跳转误判成死循环
     var loginLoopCount by remember { mutableIntStateOf(0) }
     var lastLoginLoopAt by remember { mutableStateOf(0L) }
+    var lastLoginKind by remember { mutableIntStateOf(0) } // 0=非登录页 1=passport 2=login
     // 0=本学期（进行中） 1=全部 2=已隐藏
     var filterIndex by rememberSaveable { mutableIntStateOf(0) }
 
@@ -632,19 +640,23 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                             if (showWeb) return
                             when {
                                 u.contains("passport") || u.contains("login") -> {
-                                    // 智慧树登录页自身有跳转死循环 bug：
-                                    // 带着已登录的 CAS cookie 时，login.zhihuishu.com 会甩去旧版
-                                    // passport.zhihuishu.com/login，旧页面又固定 JS 跳回 login 页，
-                                    // 两边无限来回 → 白屏。短时间内反复落到这里就清掉智慧树
-                                    // 登录 cookie 并重开登录页，回到正常的账号密码表单。
+                                    // 智慧树登录页自身有跳转死循环 bug：带着已登录的 CAS cookie 时，
+                                    // login.zhihuishu.com ↔ passport.zhihuishu.com/login 会无限来回。
+                                    // 只统计两个域名之间的往返：同一域名的重复加载（SPA 内部重定向/
+                                    // 普通的未登录跳转链）不算，避免误判后反复清登录态。
                                     val now = SystemClock.elapsedRealtime()
-                                    if (now - lastLoginLoopAt > 4000L) loginLoopCount = 0
-                                    loginLoopCount++
+                                    val kind = if (u.contains("passport")) 1 else 2
+                                    if (now - lastLoginLoopAt > 5000L) loginLoopCount = 0
+                                    if (lastLoginKind != kind && (lastLoginKind == 1 || lastLoginKind == 2)) {
+                                        loginLoopCount++
+                                    }
+                                    lastLoginKind = kind
                                     lastLoginLoopAt = now
                                     if (loginLoopCount >= 4) {
                                         Log.i(ZHS_TAG, "login redirect loop detected, reset zhihuishu cookies & storage")
                                         loginLoopCount = 0
                                         lastLoginLoopAt = 0L
+                                        lastLoginKind = 0
                                         resetZhsLoginCookies(ctx)
                                         autoLoginTried = false
                                         needLogin = true
@@ -672,24 +684,32 @@ internal fun ZhihuishuProgressTab(refreshTick: Int, holder: ProgressWebHolder, r
                                     if (saved != null && !autoLoginTried) {
                                         autoLoginTried = true
                                         view.postDelayed({
-                                            runCatching {
-                                                view.evaluateJavascript(zhsAutoLoginJs(saved.school, saved.user, saved.pwd)) { r ->
-                                                    Log.i(ZHS_TAG, "auto login: $r")
+                                            // 延迟期间页面可能跳去别处了：只对登录/通行证页执行
+                                            val cur = (view.url ?: "").lowercase()
+                                            if (cur.contains("passport") || cur.contains("login")) {
+                                                runCatching {
+                                                    view.evaluateJavascript(zhsAutoLoginJs(saved.school, saved.user, saved.pwd)) { r ->
+                                                        Log.i(ZHS_TAG, "auto login: $r")
+                                                    }
                                                 }
                                             }
                                         }, 1800)
                                     }
                                 }
                                 else -> {
-                                    needLogin = false
-                                    autoLoginTried = false
+                                    // 这里先不急着认为「已登录」：会话失效时 onlinestuh5 也会先加载出来、
+                                    // 返回 401 后才跳登录页。等真正检测到课程卡片渲染出来再切回进度视图，
+                                    // 否则进度页和登录页会来回闪。
                                     loginLoopCount = 0
                                     lastLoginLoopAt = 0L
-                                    // 已经进到课程页，说明登录态有效：存一份 cookie 快照
-                                    saveZhsCookies(ctx)
+                                    lastLoginKind = 0
                                     view.postDelayed({ view.evaluateJavascript(zhsLayoutFixJs(), null) }, 1200)
-                                    // 不等固定的 6 秒：轮询到课程卡片出现就立刻注入解析脚本
-                                    injectWhenReady(view, 0)
+                                    injectWhenReady(view, 0) {
+                                        needLogin = false
+                                        autoLoginTried = false
+                                        // 已经进到课程页，说明登录态有效：存一份 cookie 快照
+                                        saveZhsCookies(ctx)
+                                    }
                                 }
                             }
                         }

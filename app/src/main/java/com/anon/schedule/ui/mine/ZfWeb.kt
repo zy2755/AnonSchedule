@@ -135,6 +135,15 @@ ul.treeview .title i.zt3{position:absolute!important;right:7px!important;top:9px
 .more_con a{color:#4a6fd4!important;text-decoration:none!important}
 /* 快照页自己补的展开：点卡片加上 anon-open 就把明细表放出来 */
 ul.treeview li.anon-open>.more_con{display:block!important}
+/* 会话过期时正方用 bootbox 弹 HTML 提示。后台同步页只有 1dp 宽，脚本按 1dp 视口算出来的
+   居中坐标是负的，截进快照后会半截掉在屏幕外——快照里直接不显示弹层（旧快照也兜底）；
+   真页面上的弹窗则压成屏幕内居中，避免宽屏定位在手机上跑偏。 */
+html[data-anon-snap] .bootbox,html[data-anon-snap] .modal-backdrop{display:none!important}
+/* 旧快照里还留着弹层打开时加在 body 上的 modal-open（Bootstrap 会 overflow:hidden），
+   会把整页锁住划不动；快照页强制恢复可滚动 */
+html[data-anon-snap],html[data-anon-snap] body,html[data-anon-snap] body.modal-open{overflow:auto!important;overflow-y:auto!important;height:auto!important;touch-action:auto!important}
+.bootbox .modal-dialog{position:relative!important;left:auto!important;right:auto!important;top:auto!important;width:auto!important;max-width:340px!important;margin:16vh auto 0!important;transform:none!important}
+.bootbox .modal-content{border-radius:12px!important;border:1px solid #e7ebf2!important;box-shadow:0 8px 24px rgba(16,24,40,.18)!important}
 
 /* ---- 深色主题 ---- */
 /* 页面本身是正方给的浅色稿，深色下靠这套覆盖改成和 App 一致的暗色卡片 */
@@ -155,17 +164,41 @@ html.anon-dark .more_con table th{background:#20242a!important;color:#a4acb8!imp
 html.anon-dark .more_con table tr:nth-child(odd)>td{background:#1a1d22!important}
 html.anon-dark .more_con table tr:nth-child(even)>td{background:#1e2228!important}
 html.anon-dark .more_con table td{border-bottom-color:#24282f!important}
+/* 底部图例与「提示」在原站是深灰字，深色背景下看不清，脚本会按文字内容打上标记 */
+html.anon-dark .anon-legend-text{color:#c3cbd7!important;text-shadow:none!important}
+html.anon-dark .anon-tip,html.anon-dark .anon-tip *{color:#8f99a8!important;text-shadow:none!important}
 """
 
 /** 注入样式并把「要求学分:36.0」压成「要求 36.0」，避免长词被硬断行 */
 private val ZF_RESTYLE_JS = """
 (function(){
   document.documentElement.classList[__ANON_DARK__ ? 'add' : 'remove']('anon-dark');
+  // 旧快照可能残留 bootbox 的 modal-open（Bootstrap 会把 body 锁成 overflow:hidden）
+  if(document.body){
+    document.body.classList.remove('modal-open');
+    document.body.style.removeProperty('overflow');
+    document.body.style.removeProperty('overflow-y');
+  }
+  var bbs=document.querySelectorAll('.bootbox,.modal-backdrop');
+  for(var bi=0;bi<bbs.length;bi++){ if(bbs[bi].parentNode) bbs[bi].parentNode.removeChild(bbs[bi]); }
   if(!document.getElementById('anon-zf-style')){
     var s=document.createElement('style');
     s.id='anon-zf-style';
     s.textContent=`$ZF_CSS`;
     (document.head||document.documentElement).appendChild(s);
+  }
+  // 底部图例（已修/在修/未修…）和「提示：…」是原站的深灰字，深色背景下几乎看不清；
+  // 按文字内容给对应节点打类名，由深色样式提亮（图标是子元素，不受影响）
+  var legendLabels={'已修':1,'在修':1,'未修':1,'未过':1,'学分已满':1,'学分超出':1,'学分未满':1,'课程替代':1,'节点未过':1};
+  var allEls=document.querySelectorAll('body *');
+  for(var ei=0;ei<allEls.length;ei++){
+    var el=allEls[ei];
+    var own='';
+    for(var ch=el.firstChild;ch;ch=ch.nextSibling){ if(ch.nodeType===3) own+=ch.nodeValue; }
+    own=own.replace(/\s+/g,' ').trim();
+    if(own&&legendLabels[own]) el.classList.add('anon-legend-text');
+    var full=(el.textContent||'').replace(/\s+/g,' ').trim();
+    if(full&&full.length<80&&full.indexOf('学业修读情况参考')>=0) el.classList.add('anon-tip');
   }
   var ab=document.getElementById('alertBox');
   if(ab&&!ab.getAttribute('data-anon')){
@@ -415,10 +448,22 @@ internal const val ZF_TREE_COUNT_JS =
 internal val ZF_RENDERED_JS = """
 (function(){
   try{
+    // 会话过期提示是正方页面用 bootbox 画的 HTML 弹层（不是 JS alert）。隐藏页只有 1dp 宽，
+    // 弹层定位算出来会偏出屏幕；先把弹层从 DOM 里摘掉再取快照，并标记 expired 让上层处理。
+    var expired=false;
+    var bbs=document.querySelectorAll('.bootbox');
+    for(var i=0;i<bbs.length;i++){
+      var bt=bbs[i].textContent||'';
+      if(bt.indexOf('退出登录')>=0||bt.indexOf('登录过期')>=0||bt.indexOf('重新登录')>=0) expired=true;
+      if(bbs[i].parentNode) bbs[i].parentNode.removeChild(bbs[i]);
+    }
+    var bds=document.querySelectorAll('.modal-backdrop');
+    for(var j=0;j<bds.length;j++){ if(bds[j].parentNode) bds[j].parentNode.removeChild(bds[j]); }
+    if(document.body) document.body.classList.remove('modal-open');
     var n=document.querySelectorAll('ul.treeview li').length;
     var a=document.getElementById('alertBox'),t=document.querySelector('ul.treeview');
     var sig=((a?a.innerText:'')+'|'+(t?t.innerText:'')).replace(/\s+/g,'').replace(/统计时间[\s\S]{0,32}?之前/,'').replace(/学分[:：]/g,'');
-    return JSON.stringify({n:n,sig:sig,html:document.documentElement.outerHTML});
+    return JSON.stringify({n:n,sig:sig,html:document.documentElement.outerHTML,expired:expired});
   }catch(e){ return '{}'; }
 })();
 """

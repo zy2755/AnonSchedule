@@ -1,7 +1,11 @@
 package com.anon.schedule.ui.mine
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Bathtub
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
@@ -59,6 +64,47 @@ import com.anon.schedule.ui.theme.CardAlphaPreview
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** 反馈群：QQ 官方群分享短链与群号 */
+private const val FEEDBACK_GROUP_LINK = "https://qm.qq.com/q/RW1z3dTjwW"
+private const val FEEDBACK_GROUP_NUMBER = "1051028030"
+private const val FEEDBACK_GROUP_QQ_PACKAGE = "com.tencent.mobileqq"
+
+/**
+ * 优先直接唤起 QQ 打开群资料页：
+ * 1) 指定 QQ 包名 + NEW_TASK 走群卡片 scheme（qm.qq.com 短链被 QQ 的 JumpActivity 接到后会直接退出，不能当主方案）；
+ * 2) 不带包名再试一次，兼容其他能处理 mqqapi 的客户端；
+ * 3) QQ 没装或唤不起来，再交给系统打开 https 网页。
+ */
+private fun openFeedbackGroup(context: Context): Boolean {
+    val qqGroupCard = Uri.parse(
+        "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$FEEDBACK_GROUP_NUMBER&card_type=group&source=qrcode"
+    )
+    val directIntents = listOf(
+        Intent(Intent.ACTION_VIEW, qqGroupCard).apply {
+            setPackage(FEEDBACK_GROUP_QQ_PACKAGE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        },
+        Intent(Intent.ACTION_VIEW, qqGroupCard).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    )
+    for (intent in directIntents) {
+        if (runCatching { context.startActivity(intent) }.isSuccess) return true
+    }
+    return runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FEEDBACK_GROUP_LINK)))
+    }.isSuccess
+}
+
+/** 复制文本到剪贴板并给出提示 */
+private fun copyToClipboard(context: Context, text: String, toast: String) {
+    runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("text", text))
+    }
+    Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
+}
+
 /** 列表型卡片的统一内边距：横纵向都交给行自己，避免「卡片 16 + 行 14」叠成一大块空白 */
 private val listCardPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
 
@@ -87,6 +133,7 @@ fun MineScreen(
     var checking by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateChecker.Result?>(null) }
     var showChaoxingTip by remember { mutableStateOf(false) }
+    var showFeedback by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -265,9 +312,72 @@ fun MineScreen(
                 )
                 Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showFeedback = true }
+                    .then(listRowPadding)
+            ) {
+                Icon(Icons.Default.Forum, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    "反馈与交流",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp)
+                )
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
 
         Spacer(Modifier.height(96.dp))
+    }
+
+    if (showFeedback) {
+        AlertDialog(
+            onDismissRequest = { showFeedback = false },
+            title = { Text("反馈与交流") },
+            text = {
+                Column {
+                    Text(
+                        "有 bug 或有想法？欢迎来群里找作者～",
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "QQ 群：$FEEDBACK_GROUP_NUMBER",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showFeedback = false
+                        if (!openFeedbackGroup(context)) {
+                            copyToClipboard(context, FEEDBACK_GROUP_NUMBER, "没找到可跳转的应用，已复制群号")
+                        }
+                    }
+                ) { Text("加入群聊") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showFeedback = false
+                        copyToClipboard(context, FEEDBACK_GROUP_NUMBER, "已复制群号")
+                    }
+                ) { Text("复制群号") }
+            }
+        )
     }
 
     if (showChaoxingTip) {
